@@ -388,6 +388,10 @@ class FDef {
   final List<Opt> options;
   final bool required;
   final dynamic initial;
+
+  /// For [FType.select]: show a "+ Add new ..." entry so the user can type an
+  /// option that is not in [options].
+  final bool allowAdd;
   const FDef(
     this.key,
     this.label, {
@@ -395,7 +399,31 @@ class FDef {
     this.options = const [],
     this.required = false,
     this.initial,
+    this.allowAdd = false,
   });
+}
+
+const _addNewValue = '__add_new__';
+
+Future<String?> _askNewValue(BuildContext context, String label) async {
+  final c = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('New $label'),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(labelText: label),
+        onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Add')),
+      ],
+    ),
+  );
 }
 
 /// Generic add/edit dialog. Returns the entered values, or null if cancelled.
@@ -417,6 +445,8 @@ Future<Map<String, dynamic>?> showFormDialog(
   final formKey = GlobalKey<FormState>();
   var busy = false;
   String? errorText;
+  final extraOpts = <String, List<Opt>>{}; // options added by the user in this dialog
+  var rev = 0; // bumped to rebuild dropdowns
 
   return showDialog<Map<String, dynamic>>(
     barrierDismissible: false,
@@ -426,26 +456,67 @@ Future<Map<String, dynamic>?> showFormDialog(
         Widget build(FDef f) {
           switch (f.type) {
             case FType.select:
-              return DropdownButtonFormField<dynamic>(
-                initialValue: values[f.key],
-                isExpanded: true,
-                decoration: InputDecoration(labelText: f.label),
-                items: [
-                  if (!f.required)
-                    const DropdownMenuItem<dynamic>(
-                      value: null,
-                      child: Text('-- None --'),
-                    ),
-                  for (final o in f.options)
-                    DropdownMenuItem<dynamic>(
-                      value: o.value,
-                      child: Text(o.label, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => setState(() => values[f.key] = v),
-                validator: (v) =>
-                    f.required && v == null ? '${f.label} is required' : null,
-              );
+              {
+                final extra = extraOpts.putIfAbsent(f.key, () => <Opt>[]);
+                final cur = values[f.key];
+                // keep an existing value selectable even if it is not in the list
+                if (cur != null &&
+                    !f.options.any((o) => o.value == cur) &&
+                    !extra.any((o) => o.value == cur)) {
+                  extra.add(Opt(cur, cur.toString()));
+                }
+                return DropdownButtonFormField<dynamic>(
+                  key: ValueKey('${f.key}:$cur:$rev:${extra.length}'),
+                  initialValue: cur,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: f.label),
+                  items: [
+                    if (!f.required)
+                      const DropdownMenuItem<dynamic>(
+                        value: null,
+                        child: Text('-- None --'),
+                      ),
+                    for (final o in [...f.options, ...extra])
+                      DropdownMenuItem<dynamic>(
+                        value: o.value,
+                        child: Text(o.label, overflow: TextOverflow.ellipsis),
+                      ),
+                    if (f.allowAdd)
+                      DropdownMenuItem<dynamic>(
+                        value: _addNewValue,
+                        child: Text(
+                          '+ Add new ${f.label}',
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) async {
+                    if (v == _addNewValue) {
+                      final text = await _askNewValue(ctx, f.label);
+                      if (text != null && text.isNotEmpty) {
+                        final all = [...f.options, ...extra];
+                        final i = all.indexWhere(
+                            (o) => o.label.toLowerCase() == text.toLowerCase());
+                        if (i >= 0) {
+                          values[f.key] = all[i].value;
+                        } else {
+                          extra.add(Opt(text, text));
+                          values[f.key] = text;
+                        }
+                      }
+                      setState(() => rev++);
+                      return;
+                    }
+                    setState(() => values[f.key] = v);
+                  },
+                  validator: (v) => f.required && v == null
+                      ? '${f.label} is required'
+                      : null,
+                );
+              }
             case FType.date:
               final current = values[f.key] as String?;
               return ListTile(

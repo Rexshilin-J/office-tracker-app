@@ -31,6 +31,7 @@ class Expense(models.Model):
     payment_method = models.CharField(max_length=20, choices=PAYMENT_CHOICES, default="CASH")
     date = models.DateField(default=timezone.localdate)
     notes = models.TextField(blank=True)
+    receipt = models.FileField(upload_to="expense_receipts/", null=True, blank=True)
 
     project = models.ForeignKey(
         "projects.Project",
@@ -81,6 +82,7 @@ class ExpenseClaim(models.Model):
     )
     date = models.DateField(default=timezone.localdate)
     notes = models.TextField(blank=True)
+    receipt = models.FileField(upload_to="expense_claim_receipts/", null=True, blank=True)
     project = models.ForeignKey(
         "projects.Project",
         on_delete=models.SET_NULL,
@@ -133,3 +135,15 @@ class ExpenseClaim(models.Model):
         self.reviewed_by = reviewer
         self.reviewed_at = timezone.now()
         self.save()
+
+
+class ExpenseClaimReview(models.Model):
+    """Immutable audit entry for every claim decision."""
+    claim = models.ForeignKey(ExpenseClaim, on_delete=models.CASCADE, related_name="history")
+    status = models.CharField(max_length=10, choices=ExpenseClaim.STATUS_CHOICES)
+    note = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="expense_claim_review_history")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]

@@ -5,6 +5,7 @@ import '../../shared/ui.dart';
 import '../employee/employee_home.dart';
 import 'dashboard_tab.dart';
 import 'expenses_tab.dart';
+import 'leads_tab.dart';
 import 'people_tab.dart';
 import 'projects_tab.dart';
 import 'reports_tab.dart';
@@ -41,6 +42,9 @@ class _AdminHomeState extends State<AdminHome> {
         _TabDef('Projects', Icons.folder_rounded, const Color(0xFF2563EB), () => const ProjectsTab()),
         _TabDef('Tasks', Icons.task_alt_rounded, const Color(0xFF0D9488), () => const TasksTab()),
       ],
+      if (s.role == 'SUPER_ADMIN' || s.role == 'HR' || s.role == 'MANAGER')
+        _TabDef('Leads', Icons.contact_phone_rounded, const Color(0xFF0EA5E9),
+            () => LeadsTab(session: s)),
       if (s.can('manage_expenses'))
         _TabDef('Expenses', Icons.receipt_long_rounded,
             const Color(0xFFF97316), () => const ExpensesTab()),
@@ -59,56 +63,65 @@ class _AdminHomeState extends State<AdminHome> {
   @override
   Widget build(BuildContext context) {
     final tabs = _tabs();
+    if (tabs.isEmpty) return const Scaffold(body: Center(child: Text('No modules available')));
     if (_index >= tabs.length) _index = 0;
-
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+    final content = KeyedSubtree(
+      key: ValueKey(tabs[_index].label),
+      child: tabs[_index].build(),
+    );
     return Scaffold(
       appBar: gradientAppBar(
-        color: tabs[_index].color,
+        color: const Color(0xFF244A83),
         title: Text(tabs[_index].label),
         actions: [
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Text(
-                '${widget.session.username} • ${widget.session.roleLabel}',
-                style: const TextStyle(fontSize: 13, color: Colors.white),
-              ),
-            ),
-          ),
+          if (wide) Center(child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Text('${widget.session.username} • ${widget.session.roleLabel}',
+                style: const TextStyle(fontSize: 13, color: Colors.white)),
+          )),
           IconButton(
-            tooltip: 'Logout',
-            icon: const Icon(Icons.logout),
+            tooltip: 'Logout', icon: const Icon(Icons.logout),
             onPressed: () async {
-              if (await confirm(context, 'Logout', 'Logout pannanuma?')) {
-                widget.session.logout();
-              }
+              if (await confirm(context, 'Logout', 'Logout pannanuma?')) widget.session.logout();
             },
           ),
         ],
       ),
-      // Only the visible tab polls the server; others load when opened.
-      body: KeyedSubtree(
-        key: ValueKey(tabs[_index].label),
-        child: tabs[_index].build(),
-      ),
-      bottomNavigationBar: tabs.length < 2
-          ? null
-          : NavigationBar(
+      body: wide
+          ? Row(children: [
+              Container(
+                width: 224,
+                decoration: const BoxDecoration(color: Colors.white, border: Border(right: BorderSide(color: Color(0xFFE8EDF4)))),
+                child: Column(children: [
+                  const Padding(padding: EdgeInsets.fromLTRB(18, 20, 18, 14), child: Row(children: [Icon(Icons.business_center_rounded, color: Color(0xFF356AE6)), SizedBox(width: 9), Text('OfficeTracker', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF172B4D)))])),
+                  const Divider(height: 1),
+                  Expanded(child: ListView(padding: const EdgeInsets.symmetric(vertical: 10), children: [
+                    for (var i = 0; i < tabs.length; i++)
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3), child: ListTile(
+                        selected: _index == i,
+                        selectedTileColor: const Color(0xFFEAF1FF),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        leading: Icon(tabs[i].icon, color: _index == i ? const Color(0xFF356AE6) : const Color(0xFF718096)),
+                        title: Text(tabs[i].label, style: TextStyle(fontSize: 13, fontWeight: _index == i ? FontWeight.w700 : FontWeight.w500, color: _index == i ? const Color(0xFF244A83) : const Color(0xFF526176))),
+                        onTap: () => setState(() => _index = i),
+                      )),
+                  ])),
+                  Padding(padding: const EdgeInsets.all(14), child: Row(children: [const CircleAvatar(radius: 16, child: Icon(Icons.person_outline, size: 18)), const SizedBox(width: 9), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.session.username, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)), Text(widget.session.roleLabel, style: const TextStyle(fontSize: 11, color: Color(0xFF718096)))]))])),
+                ]),
+              ),
+              Expanded(child: ColoredBox(color: const Color(0xFFF6F8FC), child: content)),
+            ])
+          : content,
+      bottomNavigationBar: !wide && tabs.length > 1
+          ? NavigationBar(
               selectedIndex: _index,
-              labelBehavior: tabs.length > 5
-                  ? NavigationDestinationLabelBehavior.onlyShowSelected
-                  : NavigationDestinationLabelBehavior.alwaysShow,
+              labelBehavior: tabs.length > 5 ? NavigationDestinationLabelBehavior.onlyShowSelected : NavigationDestinationLabelBehavior.alwaysShow,
               onDestinationSelected: (i) => setState(() => _index = i),
-              indicatorColor: tabs[_index].color.withValues(alpha: 0.16),
-              destinations: [
-                for (final t in tabs)
-                  NavigationDestination(
-                    icon: Icon(t.icon, color: t.color.withValues(alpha: 0.55)),
-                    selectedIcon: Icon(t.icon, color: t.color),
-                    label: t.label,
-                  ),
-              ],
-            ),
+              indicatorColor: const Color(0xFF356AE6).withValues(alpha: 0.14),
+              destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.icon), selectedIcon: Icon(t.icon, color: const Color(0xFF356AE6)), label: t.label)],
+            )
+          : null,
     );
   }
 }

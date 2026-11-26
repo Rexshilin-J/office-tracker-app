@@ -88,15 +88,15 @@ String _dayLabel(String iso) {
 
 // --------------------------------------------------------------------- tab
 
-class ExpensesTab extends StatefulWidget {
-  const ExpensesTab({super.key});
+class _ExpenseLedgerTab extends StatefulWidget {
+  const _ExpenseLedgerTab({super.key});
 
   @override
-  State<ExpensesTab> createState() => _ExpensesTabState();
+  State<_ExpenseLedgerTab> createState() => _ExpenseLedgerTabState();
 }
 
-class _ExpensesTabState extends State<ExpensesTab>
-    with LivePolling<ExpensesTab> {
+class _ExpenseLedgerTabState extends State<_ExpenseLedgerTab>
+    with LivePolling<_ExpenseLedgerTab> {
   List<Map<String, dynamic>> expenses = [];
   List<Map<String, dynamic>> projects = [];
   Map<String, dynamic> summary = {};
@@ -905,3 +905,61 @@ class _ExpenseFormState extends State<_ExpenseForm> {
     );
   }
 }
+
+
+/// Admin expense workspace with separate dashboard, ledger, categories,
+/// approvals and reporting sections. Existing ledger CRUD remains unchanged.
+class ExpensesTab extends StatelessWidget {
+  const ExpensesTab({super.key});
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 5,
+    child: Scaffold(
+      backgroundColor: const Color(0xFFF6F8FC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF172B4D),
+        elevation: 0,
+        title: const Text('Expense Management', style: TextStyle(fontWeight: FontWeight.w800)),
+        bottom: const TabBar(
+          isScrollable: true,
+          labelColor: Color(0xFF356AE6),
+          unselectedLabelColor: Color(0xFF718096),
+          indicatorColor: Color(0xFF356AE6),
+          tabs: [
+            Tab(text: 'Dashboard', icon: Icon(Icons.dashboard_outlined)),
+            Tab(text: 'All Expenses', icon: Icon(Icons.receipt_long_outlined)),
+            Tab(text: 'Categories', icon: Icon(Icons.category_outlined)),
+            Tab(text: 'Approvals', icon: Icon(Icons.fact_check_outlined)),
+            Tab(text: 'Reports', icon: Icon(Icons.file_download_outlined)),
+          ],
+        ),
+      ),
+      body: const TabBarView(children: [
+        _ExpenseOverview(), _ExpenseLedgerTab(), _ExpenseCategories(),
+        _ExpenseApprovals(), _ExpenseReports(),
+      ]),
+    ),
+  );
+}
+
+class _ExpenseOverview extends StatefulWidget {
+  const _ExpenseOverview();
+  @override State<_ExpenseOverview> createState() => _ExpenseOverviewState();
+}
+class _ExpenseOverviewState extends State<_ExpenseOverview> {
+  Map<String,dynamic> summary = {};
+  bool loading = true;
+  String? error;
+  @override void initState(){super.initState();_load();}
+  Future<void> _load() async {try{final r=asMap(await Api.instance.get('/api/expenses/summary/'));if(!mounted)return;setState((){summary=r;loading=false;error=null;});}on ApiException catch(e){if(mounted)setState((){error=e.message;loading=false;});}}
+  @override Widget build(BuildContext context){if(loading)return const Center(child:CircularProgressIndicator());if(error!=null)return Center(child:Padding(padding:const EdgeInsets.all(20),child:Text(error!)));final cards=[('Total Expenses',_num(summary['total']),const Color(0xFF356AE6)),('Pending Approval',_num(summary['pending_approval_amount']),const Color(0xFFD97706)),('Approved Claims',_num(summary['approved_claims_amount']),const Color(0xFF169B72)),('Rejected Claims',_num(summary['rejected_claims_amount']),const Color(0xFFDC5B5B))];return RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.all(16),children:[Text('Expense overview',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800,color:const Color(0xFF172B4D))),const SizedBox(height:4),const Text('Live totals from the company ledger and employee claims',style:TextStyle(color:Color(0xFF718096))),const SizedBox(height:16),GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:MediaQuery.sizeOf(context).width>650?2:2,childAspectRatio:2.05,crossAxisSpacing:10,mainAxisSpacing:10,children:[for(final c in cards)Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14),border:Border.all(color:const Color(0xFFE6EBF2))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(c.$1,style:const TextStyle(fontSize:12,color:Color(0xFF718096))),Text(fmtMoney(c.$2),style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:c.$3))]))]),const SizedBox(height:16),Card(color:Colors.white,child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('This month',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:8),Text(fmtMoney(_num(summary['this_month_total'])),style:const TextStyle(fontSize:26,fontWeight:FontWeight.w800,color:Color(0xFF172B4D))),Text('${summary['this_month_count']??0} expense entries',style:const TextStyle(color:Color(0xFF718096),fontSize:12))])))]));}
+}
+
+class _ExpenseCategories extends StatefulWidget {const _ExpenseCategories();@override State<_ExpenseCategories> createState()=>_ExpenseCategoriesState();}
+class _ExpenseCategoriesState extends State<_ExpenseCategories>{List<Map<String,dynamic>> items=[];bool loading=true;String? error;@override void initState(){super.initState();_load();}Future<void> _load()async{try{final r=await Api.instance.get('/api/expenses/categories/');if(mounted)setState((){items=asMapList(r);loading=false;});}on ApiException catch(e){if(mounted)setState((){error=e.message;loading=false;});}}@override Widget build(BuildContext context){if(loading)return const Center(child:CircularProgressIndicator());if(error!=null)return Center(child:Text(error!));return ListView(padding:const EdgeInsets.all(16),children:[const Text('Expense categories',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:Color(0xFF172B4D))),const SizedBox(height:5),const Text('Configured categories used by expense records',style:TextStyle(color:Color(0xFF718096))),const SizedBox(height:14),for(final c in items)Card(color:Colors.white,child:ListTile(leading:const CircleAvatar(backgroundColor:Color(0xFFEAF1FF),child:Icon(Icons.category_outlined,color:Color(0xFF356AE6))),title:Text(c['label']?.toString()??''),subtitle:Text(c['key']?.toString()??'',style:const TextStyle(color:Color(0xFF718096),fontSize:11))))]);}}
+
+class _ExpenseApprovals extends StatefulWidget {const _ExpenseApprovals();@override State<_ExpenseApprovals> createState()=>_ExpenseApprovalsState();}
+class _ExpenseApprovalsState extends State<_ExpenseApprovals>{List<Map<String,dynamic>> claims=[];bool loading=true;String? error;@override void initState(){super.initState();_load();}Future<void> _load()async{try{final r=await Api.instance.get('/api/expenses/admin/claims/',query:{'status':'PENDING'});if(mounted)setState((){claims=asMapList(r);loading=false;error=null;});}on ApiException catch(e){if(mounted)setState((){error=e.message;loading=false;});}}Future<void> _review(Map<String,dynamic> claim,String status)async{String note='';if(status=='REJECTED'){final c=TextEditingController();final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Reject expense claim'),content:TextField(controller:c,maxLines:3,decoration:const InputDecoration(hintText:'Reason for rejection')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Reject'))]));if(ok!=true||c.text.trim().isEmpty)return;note=c.text.trim();}try{await Api.instance.post('/api/expenses/admin/claims/${claim['id']}/review/',{'status':status,'note':note});if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Claim ${status.toLowerCase()}')));_load();}}on ApiException catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));}}@override Widget build(BuildContext context){if(loading)return const Center(child:CircularProgressIndicator());if(error!=null)return Center(child:Text(error!));if(claims.isEmpty)return const Center(child:Text('No pending expense approvals'));return RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.all(14),children:[for(final c in claims)Card(color:Colors.white,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text(c['title']?.toString()??'Expense claim',style:const TextStyle(fontWeight:FontWeight.w700))),Text(fmtMoney(_num(c['amount'])),style:const TextStyle(fontWeight:FontWeight.w800,color:Color(0xFF172B4D)))]),const SizedBox(height:5),Text('${c['submitted_by_name']??c['submitted_by']??'Employee'} • ${c['category_label']??c['category']??''} • ${c['date']??''}',style:const TextStyle(fontSize:12,color:Color(0xFF718096))),if((c['notes']??'').toString().isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text(c['notes'].toString())),const SizedBox(height:12),Row(mainAxisAlignment:MainAxisAlignment.end,children:[OutlinedButton(onPressed:()=>_review(c,'REJECTED'),child:const Text('Reject')),const SizedBox(width:8),FilledButton(onPressed:()=>_review(c,'APPROVED'),child:const Text('Approve'))])])))]));}}
+
+class _ExpenseReports extends StatelessWidget {const _ExpenseReports();@override Widget build(BuildContext context)=>FutureBuilder<dynamic>(future:Api.instance.get('/api/expenses/summary/'),builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());final m=asMap(s.data);return ListView(padding:const EdgeInsets.all(16),children:[const Text('Expense reports',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:Color(0xFF172B4D))),const SizedBox(height:5),const Text('Summary and export endpoints are available for CSV, XLSX and PDF.',style:TextStyle(color:Color(0xFF718096))),const SizedBox(height:14),Card(color:Colors.white,child:Column(children:[ListTile(title:const Text('All-time expenses'),trailing:Text(fmtMoney(_num(m['total'])),style:const TextStyle(fontWeight:FontWeight.w800))),const Divider(height:1),ListTile(title:const Text('This month'),trailing:Text(fmtMoney(_num(m['this_month_total'])),style:const TextStyle(fontWeight:FontWeight.w800))),const Divider(height:1),ListTile(title:const Text('Last month'),trailing:Text(fmtMoney(_num(m['last_month_total'])),style:const TextStyle(fontWeight:FontWeight.w800))) ])),const SizedBox(height:10),const Text('Export API: GET /api/expenses/export/?format=csv, xlsx or pdf. Filters: category, project, from, to and q.',style:TextStyle(fontSize:12,color:Color(0xFF718096))) ]);});}

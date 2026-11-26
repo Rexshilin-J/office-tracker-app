@@ -8,7 +8,10 @@ class ApiException implements Exception {
   final String message;
   final int? status;
 
-  ApiException(this.message, {this.status});
+  /// Decoded JSON body of the error response (e.g. the duplicate-client list).
+  final dynamic data;
+
+  ApiException(this.message, {this.status, this.data});
 
   @override
   String toString() => message;
@@ -31,9 +34,11 @@ class Api {
   // Render Backend URL
   static const String _envUrl = String.fromEnvironment('API_URL');
 
-  static const String _productionUrl =
-      'https://office-tracker-app-u6j7.onrender.com';
-
+  // static const String _productionUrl =
+  //     'https://office-tracker-app-u6j7.onrender.com';
+static const String _productionUrl =
+    'http://127.0.0.1:8000';
+    
   static String get baseUrl {
     if (_envUrl.isNotEmpty) return _envUrl;
     return _productionUrl;
@@ -135,6 +140,7 @@ class Api {
     throw ApiException(
       _message(data, res.statusCode),
       status: res.statusCode,
+      data: data,
     );
   }
 

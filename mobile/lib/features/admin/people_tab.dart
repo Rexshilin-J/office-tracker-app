@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
-import 'attendance_manage.dart';
+// import 'attendance_manage.dart'; // Attendance tab hidden
 
 class PeopleTab extends StatelessWidget {
   final Session session;
@@ -14,9 +14,10 @@ class PeopleTab extends StatelessWidget {
     final tabs = <(String, Widget)>[
       ('Employees', _EmployeesList(session: session)),
       if (session.can('manage_clients')) ('Clients', const _ClientsList()),
-      if (session.can('manage_attendance'))
-        ('Attendance',
-            AttendanceManageView(showTimeEntries: session.isSuperAdmin)),
+      // Attendance tab (hidden)
+      // if (session.can('manage_attendance'))
+      //   ('Attendance',
+      //       AttendanceManageView(showTimeEntries: session.isSuperAdmin)),
     ];
 
     if (tabs.length == 1) return tabs.first.$2;
@@ -83,25 +84,54 @@ class _EmployeesListState extends State<_EmployeesList>
     }
   }
 
+  static const _defaultDepartments = [
+    'Development', 'Design', 'Marketing', 'Sales', 'HR', 'Accounts',
+  ];
+  static const _defaultDesignations = [
+    'Developer', 'Designer', 'Team Lead', 'Manager', 'Intern',
+  ];
+
+  /// Dropdown options = defaults + every value already used by an employee.
+  /// Anything the admin adds via "+ Add new" is saved on the employee, so it
+  /// shows up here automatically next time.
+  List<Opt> _optionsFor(String key, List<String> defaults) {
+    final set = <String>{...defaults};
+    for (final e in employees) {
+      final v = (e[key] ?? '').toString().trim();
+      if (v.isNotEmpty) set.add(v);
+    }
+    final list = set.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return [for (final v in list) Opt(v, v)];
+  }
+
+  dynamic _nz(dynamic v) => (v == null || v.toString().trim().isEmpty) ? null : v;
+
   Future<void> _add() async {
     final saved = await showSubmitForm(
       context,
       title: 'New account',
-      fields: const [
-        FDef('username', 'Username', required: true),
-        FDef('email', 'Email', type: FType.email, required: true),
-        FDef('password', 'Password (min 8)',
+      fields: [
+        const FDef('username', 'Username', required: true),
+        const FDef('email', 'Email', type: FType.email, required: true),
+        const FDef('password', 'Password (min 8)',
             type: FType.password, required: true),
-        FDef('employee_id', 'Employee ID', required: true),
-        FDef('phone', 'Phone'),
-        FDef('role', 'Role',
+        const FDef('employee_id', 'Employee ID', required: true),
+        const FDef('phone', 'Phone'),
+        const FDef('role', 'Role',
             type: FType.select,
             required: true,
             initial: 'EMPLOYEE',
             options: roleOpts),
-        FDef('department', 'Department'),
-        FDef('designation', 'Designation'),
-        FDef('work_mode', 'Work mode',
+        FDef('department', 'Department',
+            type: FType.select,
+            allowAdd: true,
+            options: _optionsFor('department', _defaultDepartments)),
+        FDef('designation', 'Designation',
+            type: FType.select,
+            allowAdd: true,
+            options: _optionsFor('designation', _defaultDesignations)),
+        const FDef('work_mode', 'Work mode',
             type: FType.select,
             required: true,
             initial: 'HYBRID',
@@ -136,8 +166,16 @@ class _EmployeesListState extends State<_EmployeesList>
               required: true,
               initial: e['role'],
               options: roleOpts),
-        FDef('department', 'Department', initial: e['department']),
-        FDef('designation', 'Designation', initial: e['designation']),
+        FDef('department', 'Department',
+            type: FType.select,
+            allowAdd: true,
+            initial: _nz(e['department']),
+            options: _optionsFor('department', _defaultDepartments)),
+        FDef('designation', 'Designation',
+            type: FType.select,
+            allowAdd: true,
+            initial: _nz(e['designation']),
+            options: _optionsFor('designation', _defaultDesignations)),
         FDef('work_mode', 'Work mode',
             type: FType.select,
             required: true,

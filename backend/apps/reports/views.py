@@ -291,9 +291,48 @@ class DashboardAPIView(ReportView):
             status__in=["RUNNING", "PAUSED"]
         ).select_related("user", "task")
 
+        # Seven-day attendance series (real records only).
+        week_start = today - timedelta(days=6)
+        weekly_rows = []
+        for offset in range(7):
+            day = week_start + timedelta(days=offset)
+            present_count = Attendance.objects.filter(
+                date=day, user__in=staff, check_in__isnull=False
+            ).count()
+            weekly_rows.append({
+                "date": day.isoformat(),
+                "label": day.strftime("%a"),
+                "present": present_count,
+            })
+
+        # A compact activity feed assembled from the latest attendance and task
+        # updates. It deliberately uses existing records; no synthetic events.
+        recent_activities = []
+        for row in Attendance.objects.filter(user__in=staff).select_related("user").order_by("-updated_at")[:5]:
+            action = "checked in" if row.check_in else "attendance updated"
+            recent_activities.append({
+                "sort_at": row.updated_at,
+                "timestamp": timezone.localtime(row.updated_at).strftime("%d %b, %I:%M %p"),
+                "message": f"{row.user.username} {action}",
+            })
+        for row in tasks.select_related("assigned_to").order_by("-updated_at")[:5]:
+            recent_activities.append({
+                "sort_at": row.updated_at,
+                "timestamp": timezone.localtime(row.updated_at).strftime("%d %b, %I:%M %p"),
+                "message": f"Task updated: {row.title}",
+            })
+        recent_activities.sort(key=lambda item: item["sort_at"], reverse=True)
+        recent_activities = [
+            {"timestamp": item["timestamp"], "message": item["message"]}
+            for item in recent_activities[:5]
+        ]
+
         return Response(
             {
                 "date": today,
+                "display_name": request.user.first_name or request.user.username,
+                "weekly_attendance": weekly_rows,
+                "recent_activities": recent_activities,
                 "employees": {
                     "total": total_employees,
                     "checked_in_today": checked_in,

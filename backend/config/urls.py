@@ -1,8 +1,10 @@
 
 from django.contrib import admin
 from django.urls import include, path
+from django.conf import settings
+from django.conf.urls.static import static
 from django.http import JsonResponse
-
+from config.health_check import health_check
 
 def api_home(request):
     return JsonResponse({
@@ -33,4 +35,9 @@ urlpatterns = [
     path("api/reports/", include("apps.reports.urls")),
     path("api/expenses/", include("apps.expenses.urls")),
     path("api/notifications/", include("apps.notifications.urls")),
+    path('api/leads/', include('leads.urls')),
+    path("api/health/", health_check, name="health-check"),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.expenses",
     "apps.notifications",
+    "leads"
 ]
 
 
@@ -224,3 +225,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # --------------------------------------------------
 
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
+# Expense receipt upload limits (5 MB).
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024

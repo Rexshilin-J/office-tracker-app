@@ -27,6 +27,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
             "payment_method_label",
             "date",
             "notes",
+            "receipt",
             "project",
             "project_name",
             "created_by",
@@ -47,6 +48,16 @@ class ExpenseSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Amount must be greater than 0.")
         return value
 
+    def validate_receipt(self, value):
+        if value in (None, ""):
+            return value
+        allowed = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
+        if getattr(value, "content_type", "") not in allowed:
+            raise serializers.ValidationError("Receipt must be a PDF, JPG, PNG or WEBP file.")
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("Receipt must be 5 MB or smaller.")
+        return value
+
 
 class ExpenseClaimSerializer(serializers.ModelSerializer):
     """What an employee sends (title, amount, ...) and sees (plus status)."""
@@ -59,6 +70,9 @@ class ExpenseClaimSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True, default=None)
     reviewed_by_name = serializers.CharField(
         source="reviewed_by.username", read_only=True, default=None
+    )
+    submitted_by_name = serializers.CharField(
+        source="submitted_by.username", read_only=True, default=None
     )
 
     class Meta:
@@ -73,12 +87,14 @@ class ExpenseClaimSerializer(serializers.ModelSerializer):
             "payment_method_label",
             "date",
             "notes",
+            "receipt",
             "project",
             "project_name",
             "status",
             "status_label",
             "review_note",
             "reviewed_by_name",
+            "submitted_by_name",
             "reviewed_at",
             "created_at",
         ]
@@ -100,6 +116,16 @@ class ExpenseClaimSerializer(serializers.ModelSerializer):
     def validate_amount(self, value):
         if value <= Decimal("0"):
             raise serializers.ValidationError("Amount must be greater than 0.")
+        return value
+
+    def validate_receipt(self, value):
+        if value in (None, ""):
+            return value
+        allowed = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
+        if getattr(value, "content_type", "") not in allowed:
+            raise serializers.ValidationError("Receipt must be a PDF, JPG, PNG or WEBP file.")
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("Receipt must be 5 MB or smaller.")
         return value
 
     def validate_date(self, value):
