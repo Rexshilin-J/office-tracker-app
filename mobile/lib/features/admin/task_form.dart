@@ -3,19 +3,72 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../shared/ui.dart';
 
-/// Employees who can be assigned in [project]: its team + manager.
-/// With no project given, everyone is offered.
+/// Who can be assigned in [project]: its team + manager.
+/// A Manager only gets his staff (role Employee) - not other managers or
+/// himself. Super Admin still sees the managers too.
+/// With no project given, everyone allowed is offered.
 List<Opt> assigneeOpts(
   Map<String, dynamic>? project,
   List<Map<String, dynamic>> employees,
 ) {
-  final all = employeeOpts(employees);
+  final people = Api.instance.role == 'MANAGER'
+      ? employees.where((e) => e['role'] == 'EMPLOYEE').toList()
+      : employees;
+  final all = employeeOpts(people);
   if (project == null) return all;
   final ids = <dynamic>{
     ...(project['team_members'] as List),
     if (project['project_manager'] != null) project['project_manager'],
   };
   return all.where((o) => ids.contains(o.value)).toList();
+}
+
+// Used only if the server's option list cannot be loaded.
+const List<String> _fallbackTitles = [
+  'Feature',
+  'Bug',
+  'Improvement',
+  'Testing',
+  'Design',
+  'Support',
+  'Documentation',
+];
+const List<String> _fallbackSubs = [
+  'Frontend',
+  'Backend',
+  'UI / UX',
+  'API',
+  'Database',
+];
+
+/// Title / Sub dropdown lists shared by everyone (new ones typed in the form
+/// are added on the server when the task is saved).
+Future<Map<String, List<String>>> _loadTaskOptions() async {
+  List<String> names(dynamic v, List<String> fallback) {
+    final list = v is List ? v.map((e) => e.toString()).toList() : <String>[];
+    return list.isEmpty ? fallback : list;
+  }
+
+  try {
+    final data = asMap(await Api.instance.get('/api/tasks/options/'));
+    return {
+      'titles': names(data['titles'], _fallbackTitles),
+      'subs': names(data['subs'], _fallbackSubs),
+    };
+  } on ApiException {
+    return {'titles': _fallbackTitles, 'subs': _fallbackSubs};
+  }
+}
+
+/// The list entry that matches [current] ignoring case, else [current] itself
+/// (so an old free-text title stays selectable when editing).
+String? _pick(List<String> names, dynamic current) {
+  final c = (current ?? '').toString().trim();
+  if (c.isEmpty) return null;
+  for (final n in names) {
+    if (n.toLowerCase() == c.toLowerCase()) return n;
+  }
+  return c;
 }
 
 /// Add / edit task. [projectId] fixes the project (used inside a project screen).
@@ -26,7 +79,12 @@ Future<bool> showTaskForm(
   required List<Map<String, dynamic>> projects,
   required List<Map<String, dynamic>> employees,
   int? projectId,
-}) {
+}) async {
+  final choices = await _loadTaskOptions();
+  if (!context.mounted) return false;
+  final titles = choices['titles']!;
+  final subs = choices['subs']!;
+
   final t = task;
   final fixedId = t != null ? t['project'] : projectId;
 
@@ -36,9 +94,12 @@ Future<bool> showTaskForm(
   }
 
   final opts = assigneeOpts(project, employees);
-  final dynamic currentAssignee = t == null ? null : t['assigned_to'];
-  final dynamic assignee =
-      opts.any((o) => o.value == currentAssignee) ? currentAssignee : null;
+  final dynamic assignee = t == null ? null : t['assigned_to'];
+  // Keep the current assignee selectable (e.g. a manager given the task by the
+  // admin) so just editing the task never silently un-assigns it.
+  if (assignee != null && !opts.any((o) => o.value == assignee)) {
+    opts.add(Opt(assignee, (t?['assigned_to_username'] ?? 'User $assignee').toString()));
+  }
 
   return showSubmitForm(
     context,
@@ -51,7 +112,17 @@ Future<bool> showTaskForm(
             options: [
               for (final p in projects) Opt(p['id'], p['name'].toString())
             ]),
-      FDef('title', 'Title', required: true, initial: t?['title']),
+      FDef('title', 'Title',
+          type: FType.select,
+          required: true,
+          allowAdd: true,
+          options: [for (final n in titles) Opt(n, n)],
+          initial: _pick(titles, t?['title'])),
+      FDef('sub_title', 'Sub title',
+          type: FType.select,
+          allowAdd: true,
+          options: [for (final n in subs) Opt(n, n)],
+          initial: _pick(subs, t?['sub_title'])),
       FDef('description', 'Description',
           type: FType.multiline, initial: t?['description']),
       FDef('assigned_to',
@@ -68,7 +139,7 @@ Future<bool> showTaskForm(
       final body = cleanPayload(
         values,
         nullable: {'assigned_to', 'due_date'},
-        text: {'description'},
+        text: {'description', 'sub_title'},
       );
       if (t == null && fixedId != null) body['project'] = fixedId;
       return t == null

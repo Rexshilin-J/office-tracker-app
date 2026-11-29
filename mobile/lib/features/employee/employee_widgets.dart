@@ -447,7 +447,7 @@ class EmpTaskCard extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
-                        asText(task['title']),
+                        taskHeading(task),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,

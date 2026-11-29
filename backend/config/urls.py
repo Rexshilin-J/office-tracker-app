@@ -19,6 +19,7 @@ def api_home(request):
             "tasks": "/api/tasks/",
             "time_tracking": "/api/time-tracking/",
             "reports": "/api/reports/",
+            "test_issues": "/api/test-issues/",
         }
     })
 
@@ -35,6 +36,7 @@ urlpatterns = [
     path("api/reports/", include("apps.reports.urls")),
     path("api/expenses/", include("apps.expenses.urls")),
     path("api/notifications/", include("apps.notifications.urls")),
+    path("api/test-issues/", include("apps.test_issues.urls")),
     path('api/leads/', include('leads.urls')),
     path("api/health/", health_check, name="health-check"),
 ]

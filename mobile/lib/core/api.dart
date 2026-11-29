@@ -31,21 +31,22 @@ class Api {
   Api._();
   static final Api instance = Api._();
 
-  // Render Backend URL
+  // Backend URL.
+  // Default = Render (works for APK + Vercel web).
+  // Local testing:  flutter run --dart-define=API_URL=http://10.0.2.2:8000
+  //                 (10.0.2.2 = Android emulator -> your PC; web/desktop: http://127.0.0.1:8000)
   static const String _envUrl = String.fromEnvironment('API_URL');
+  static const String _productionUrl =
+      'https://office-tracker-app-u6j7.onrender.com';
 
-  // static const String _productionUrl =
-  //     'https://office-tracker-app-u6j7.onrender.com';
-static const String _productionUrl =
-    'http://127.0.0.1:8000';
-    
   static String get baseUrl {
-    if (_envUrl.isNotEmpty) return _envUrl;
-    return _productionUrl;
+    final url = _envUrl.isNotEmpty ? _envUrl : _productionUrl;
+    return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
   }
 
   String? token;
   int? userId;
+  String? role;
   void Function()? onUnauthorized;
 
   Future<dynamic> get(String path, {Map<String, String>? query}) =>
@@ -59,6 +60,29 @@ static const String _productionUrl =
 
   Future<dynamic> delete(String path) =>
       _send('DELETE', path);
+
+  /// GET a binary response (e.g. a screenshot) with the login token.
+  Future<Uint8List> getBytes(String path) async {
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    final uri = Uri.parse('$baseUrl$normalizedPath');
+    final headers = <String, String>{
+      if (token != null) 'Authorization': 'Token $token',
+    };
+    late http.Response res;
+    try {
+      res = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 60));
+    } catch (e) {
+      throw ApiException('Server-ku connect aagala ($baseUrl).');
+    }
+    if (res.statusCode == 401 && token != null) onUnauthorized?.call();
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw ApiException('Request failed (${res.statusCode})',
+          status: res.statusCode);
+    }
+    return res.bodyBytes;
+  }
 
   Future<dynamic> _send(
     String method,

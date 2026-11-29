@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
 import '../employee/employee_home.dart';
+import '../employee/employee_notifications.dart';
 import 'dashboard_tab.dart';
 import 'expenses_tab.dart';
 import 'leads_tab.dart';
@@ -80,6 +81,7 @@ class _AdminHomeState extends State<AdminHome> {
             child: Text('${widget.session.username} • ${widget.session.roleLabel}',
                 style: const TextStyle(fontSize: 13, color: Colors.white)),
           )),
+          const NotificationBell(),
           IconButton(
             tooltip: 'Logout', icon: const Icon(Icons.logout),
             onPressed: () async {

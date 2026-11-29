@@ -274,7 +274,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
       children: [
         if (error != null) ErrorBanner(error!),
         Text(
-          asText(t['title']),
+          taskHeading(t),
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),

@@ -36,6 +36,11 @@ def project_queryset(user, write=False):
             completed_tasks_n=Count(
                 "tasks", filter=Q(tasks__status="COMPLETED"), distinct=True
             ),
+            pending_issues_n=Count(
+                "test_issues",
+                filter=~Q(test_issues__status__in=["VERIFIED", "WONT_FIX"]),
+                distinct=True,
+            ),
             tracked_n=Coalesce(
                 Subquery(tracked, output_field=IntegerField()), Value(0)
             ),

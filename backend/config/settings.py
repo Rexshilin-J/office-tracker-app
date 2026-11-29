@@ -40,6 +40,11 @@ ALLOWED_HOSTS = [
 if DEBUG and not os.getenv("DJANGO_ALLOWED_HOSTS"):
     ALLOWED_HOSTS = ["*"]
 
+# Render sets this automatically (e.g. office-tracker-app.onrender.com).
+_render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
+if _render_host and _render_host not in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_render_host)
+
 
 # --------------------------------------------------
 # APPLICATION DEFINITION
@@ -70,7 +75,8 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.expenses",
     "apps.notifications",
-    "leads"
+    "apps.test_issues",
+    "leads",
 ]
 
 
@@ -80,6 +86,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+
+    # Serves /static/ (Django admin css/js) on Render
+    "whitenoise.middleware.WhiteNoiseMiddleware",
 
     # CORS middleware must be before CommonMiddleware
     "corsheaders.middleware.CorsMiddleware",
@@ -103,8 +112,12 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
     r"^http://127\.0\.0\.1:\d+$",
 ]
 
-# Allow the Render backend to receive requests from local Flutter Web.
-# Add your deployed frontend origin here when you host it online.
+# Deployed frontend (Vercel). Set on Render, comma separated, no trailing slash:
+#   CORS_ALLOWED_ORIGINS=https://your-app.vercel.app
+CORS_ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
+]
+CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 
 
 # --------------------------------------------------
@@ -211,6 +224,7 @@ USE_TZ = True
 # --------------------------------------------------
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 
 # --------------------------------------------------

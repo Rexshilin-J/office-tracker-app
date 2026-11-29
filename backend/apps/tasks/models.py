@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class Task(models.Model):
@@ -31,6 +32,8 @@ class Task(models.Model):
         related_name="tasks",
     )
     title = models.CharField(max_length=200)
+    # Optional second label (e.g. Title "Bug" + Sub "Login page").
+    sub_title = models.CharField(max_length=200, blank=True, default="")
     description = models.TextField(blank=True)
 
     assigned_to = models.ForeignKey(
@@ -68,3 +71,30 @@ class Task(models.Model):
 
     def __str__(self):
         return f"{self.title} ({self.project})"
+
+
+class TaskOption(models.Model):
+    """
+    Pick-list entry for the task form's Title / Sub dropdowns (Feature, Bug ...).
+    Everyone shares one list; a new value typed in the task form is added
+    automatically when the task is saved (see TaskSerializer).
+    """
+
+    TITLE = "TITLE"
+    SUB = "SUB"
+    KIND_CHOICES = [(TITLE, "Title"), (SUB, "Sub title")]
+
+    kind = models.CharField(max_length=5, choices=KIND_CHOICES)
+    name = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                "kind", Lower("name"), name="uniq_task_option_kind_name"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.kind}: {self.name}"

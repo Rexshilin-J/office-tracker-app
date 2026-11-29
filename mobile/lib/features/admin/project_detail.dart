@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../shared/ui.dart';
+import '../test_issues/test_issues_screen.dart';
 import 'project_form.dart';
 import 'task_form.dart';
 
@@ -130,6 +131,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         color: const Color(0xFF2563EB),
         title: Text(p?['name']?.toString() ?? 'Project'),
         actions: [
+          if (p != null)
+            TestIssuesAction(
+              projectId: p['id'] as int,
+              projectName: p['name'].toString(),
+              canManage: canManageTestIssues(p),
+              openCount: (p['pending_test_issues'] ?? 0) as int,
+            ),
           IconButton(
               tooltip: 'Edit', icon: const Icon(Icons.edit), onPressed: _edit),
           IconButton(
@@ -295,7 +303,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     return Card(
       child: ListTile(
         onTap: () => _taskForm(t),
-        title: Text(t['title'].toString(),
+        title: Text(taskHeading(t),
             style: const TextStyle(fontWeight: FontWeight.bold)),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),

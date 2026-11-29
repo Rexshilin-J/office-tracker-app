@@ -142,13 +142,16 @@ class AdminFlowStillWorks(Base):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(Notification.objects.filter(recipient=self.emp, kind="PROJECT").count(), 1)
 
-    def test_employee_status_change_on_own_task_still_works_and_is_silent(self):
+    def test_employee_status_change_notifies_the_manager_but_not_himself(self):
         t = self.mk_task()
         Notification.objects.all().delete()
         self.as_user(self.emp)
         res = self.client.patch(f"/api/tasks/{t.id}/", {"status": "IN_PROGRESS"}, format="json")
         self.assertEqual(res.status_code, 200, res.data)
-        self.assertEqual(Notification.objects.count(), 0)
+        self.assertEqual(Notification.objects.filter(recipient=self.emp).count(), 0)
+        notes = Notification.objects.filter(title="Task status changed")
+        self.assertTrue(notes.exists())
+        self.assertNotIn(self.emp.pk, notes.values_list("recipient_id", flat=True))
 
 
 class EndpointTests(Base):

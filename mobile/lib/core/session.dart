@@ -43,6 +43,7 @@ class Session extends ChangeNotifier {
 
   void _rememberUser() {
     Api.instance.userId = user?['id'] as int?;
+    Api.instance.role = user?['role']?.toString();
   }
 
   Future<void> restore() async {

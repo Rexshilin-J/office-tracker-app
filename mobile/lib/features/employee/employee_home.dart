@@ -403,7 +403,7 @@ class _TodayTabState extends State<TodayTab> with LivePolling<TodayTab> {
               children: [
                 Expanded(
                   child: Text(
-                    t['title']?.toString() ?? '',
+                    taskHeading(t),
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 15),
                   ),

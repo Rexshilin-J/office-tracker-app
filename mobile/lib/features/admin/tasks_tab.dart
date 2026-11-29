@@ -128,7 +128,7 @@ class _TasksTabState extends State<TasksTab> with LivePolling<TasksTab> {
                     Card(
                       child: ListTile(
                         onTap: () => _openForm(t),
-                        title: Text(t['title'].toString(),
+                        title: Text(taskHeading(t),
                             style: const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Padding(
                           padding: const EdgeInsets.only(top: 4),

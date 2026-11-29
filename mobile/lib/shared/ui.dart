@@ -738,6 +738,13 @@ Map<String, dynamic> cleanPayload(
   return out;
 }
 
+/// "Bug  •  Login page": a task's title plus its optional sub title.
+String taskHeading(Map<String, dynamic> t) {
+  final title = (t['title'] ?? '').toString();
+  final sub = (t['sub_title'] ?? '').toString().trim();
+  return sub.isEmpty ? title : '$title • $sub';
+}
+
 const List<Opt> priorityOpts = [
   Opt('LOW', 'Low'),
   Opt('MEDIUM', 'Medium'),

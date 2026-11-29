@@ -29,6 +29,7 @@ class ProjectSerializer(serializers.ModelSerializer):
     progress_percent = serializers.SerializerMethodField()
     tracked_seconds = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
+    pending_test_issues = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -51,6 +52,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             "progress_percent",
             "tracked_seconds",
             "is_overdue",
+            "pending_test_issues",
             "created_by",
             "created_at",
             "updated_at",
@@ -98,6 +100,12 @@ class ProjectSerializer(serializers.ModelSerializer):
             )["t"]
             or 0
         )
+
+    def get_pending_test_issues(self, obj):
+        value = getattr(obj, "pending_issues_n", None)
+        if value is not None:
+            return value
+        return obj.test_issues.exclude(status__in=["VERIFIED", "WONT_FIX"]).count()
 
     def get_is_overdue(self, obj):
         return bool(

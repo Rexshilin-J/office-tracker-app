@@ -32,6 +32,10 @@ class MeAndEmployeesTests(_APITestCase):
 
     @override_settings(DEBUG=True)
     def test_cors_preflight_allowed_in_debug(self):
-        res = self.client.options("/api/tasks/", HTTP_ORIGIN="http://localhost:5555")
+        res = self.client.options(
+            "/api/tasks/",
+            HTTP_ORIGIN="http://localhost:5555",
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",  # a real browser preflight sends this
+        )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res["Access-Control-Allow-Origin"], "http://localhost:5555")

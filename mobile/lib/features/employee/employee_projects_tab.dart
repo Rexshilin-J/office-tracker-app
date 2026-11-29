@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../shared/ui.dart';
+import '../test_issues/test_issues_screen.dart';
 import 'employee_tasks_tab.dart' show TaskDetailScreen;
 import 'employee_widgets.dart';
 
@@ -174,7 +175,19 @@ class _MyProjectDetailScreenState extends State<MyProjectDetailScreen>
   Widget build(BuildContext context) {
     final p = project;
     return Scaffold(
-      appBar: gradientAppBar(title: const Text('Project'), color: _color),
+      appBar: gradientAppBar(
+        title: const Text('Project'),
+        color: _color,
+        actions: [
+          if (p != null)
+            TestIssuesAction(
+              projectId: asInt(p['id']),
+              projectName: asText(p['name']),
+              canManage: canManageTestIssues(p),
+              openCount: asInt(p['pending_test_issues']),
+            ),
+        ],
+      ),
       body: p == null
           ? Center(
               child: error != null
