@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: office-tracker-app
+    runtime: python
+    rootDir: backend
+    buildCommand: bash build.sh
+    startCommand: gunicorn config.wsgi:application
+    healthCheckPath: /api/health/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.0
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL        # paste your Supabase connection string in Render
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS  # your Vercel URL, e.g. https://office-tracker.vercel.app
+        sync: false
