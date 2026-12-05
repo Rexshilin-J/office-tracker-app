@@ -8,8 +8,11 @@
 """
 import hashlib
 import os
+import uuid
 
+from django.conf import settings
 from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.db import migrations
 
 SEED = [
@@ -41,6 +44,10 @@ def forwards(apps, schema_editor):
     Claim = apps.get_model("expenses", "ExpenseClaim")
     Document = apps.get_model("expenses", "ExpenseDocument")
 
+    # Always the local private folder here; 0007 then imports these into the
+    # database store when that backend is active.
+    fs = FileSystemStorage(location=str(settings.PRIVATE_MEDIA_ROOT))
+
     def copy(obj, parent_field, owner_field):
         name = obj.receipt.name
         base = os.path.basename(name)
@@ -54,13 +61,12 @@ def forwards(apps, schema_editor):
             return  # file already gone (e.g. ephemeral disk) - keep the DB row as is
         if Document.objects.filter(**{parent_field: obj, "original_name": base}).exists():
             return  # re-runnable
-        doc = Document(
+        stored = fs.save(f"legacy/{uuid.uuid4().hex}.{ext}", ContentFile(data))
+        Document.objects.create(
             original_name=base[:200], content_type=EXT_TYPES[ext], size=len(data),
-            sha256=hashlib.sha256(data).hexdigest(), doc_type="RECEIPT",
+            sha256=hashlib.sha256(data).hexdigest(), doc_type="RECEIPT", file=stored,
             uploaded_by_id=getattr(obj, owner_field, None), **{parent_field: obj},
         )
-        doc.file.save(base, ContentFile(data), save=False)
-        doc.save()
 
     for e in Expense.objects.exclude(receipt="").exclude(receipt__isnull=True):
         copy(e, "expense", "created_by_id")

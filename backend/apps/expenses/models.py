@@ -24,6 +24,18 @@ def document_upload_path(instance, filename):
     return f"{timezone.now():%Y/%m}/{uuid.uuid4().hex}.{ext}"
 
 
+class StoredFile(models.Model):
+    """Bytes of a private document (see storage.DatabaseStorage)."""
+
+    name = models.CharField(max_length=255, unique=True)
+    content = models.BinaryField()
+    size = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+
 class ExpenseCategory(models.Model):
     """Admin-managed category. Expense.category stores `key`, so existing rows stay valid."""
 

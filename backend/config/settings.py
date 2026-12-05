@@ -249,13 +249,19 @@ MEDIA_ROOT = BASE_DIR / "media"
 # disk, or swap STORAGES["expense_docs"] for an S3-compatible backend.
 PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", BASE_DIR / "private_media"))
 
+# "database" (default): documents live in PostgreSQL and survive Render redeploys.
+# "filesystem": local disk under PRIVATE_MEDIA_ROOT (needs a persistent disk).
+EXPENSE_DOCS_STORAGE = os.getenv("EXPENSE_DOCS_STORAGE", "database").lower()
+
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
-    "expense_docs": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-        "OPTIONS": {"location": str(PRIVATE_MEDIA_ROOT), "base_url": None},
-    },
+    "expense_docs": (
+        {"BACKEND": "django.core.files.storage.FileSystemStorage",
+         "OPTIONS": {"location": str(PRIVATE_MEDIA_ROOT), "base_url": None}}
+        if EXPENSE_DOCS_STORAGE == "filesystem"
+        else {"BACKEND": "apps.expenses.storage.DatabaseStorage"}
+    ),
 }
 
 # Upload limits. Individual expense documents may be up to 10 MB; the request

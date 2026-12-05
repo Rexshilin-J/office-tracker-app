@@ -87,9 +87,9 @@ class FinanceBase(APITestCase):
     def setUp(self):
         # Never write test files into the real private store.
         self.tmp = tempfile.mkdtemp()
-        storage = ExpenseDocument._meta.get_field("file").storage
-        self._storage, self._saved = storage, {k: storage.__dict__.get(k) for k in ("base_location", "location")}
-        storage.__dict__["base_location"] = storage.__dict__["location"] = self.tmp
+        field = ExpenseDocument._meta.get_field("file")
+        self._field, self._orig_storage = field, field.storage
+        field.storage = self.use_storage()
         self.addCleanup(self._restore)
 
         self.admin = User.objects.create_superuser("boss", password="pass12345")
@@ -98,12 +98,14 @@ class FinanceBase(APITestCase):
         self.proj = Project.objects.create(name="Alpha")
         self.as_user(self.admin)
 
+    def use_storage(self):
+        """Existing tests run against a throw-away folder; DatabaseStorageTests override this."""
+        from django.core.files.storage import FileSystemStorage
+
+        return FileSystemStorage(location=self.tmp)
+
     def _restore(self):
-        for k, v in self._saved.items():
-            if v is None:
-                self._storage.__dict__.pop(k, None)
-            else:
-                self._storage.__dict__[k] = v
+        self._field.storage = self._orig_storage
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def as_user(self, user):
@@ -173,6 +175,13 @@ class DocumentUploadTests(FinanceBase):
         self.upload()
         self.assertFalse(str(settings.MEDIA_ROOT) in self.files_on_disk()[0])
         self.assertNotIn("file", ExpenseDocumentSerializerKeys())
+
+    def test_default_configuration_stores_documents_in_the_database(self):
+        from django.core.files.storage import storages
+
+        from .storage import DatabaseStorage
+
+        self.assertIsInstance(storages["expense_docs"], DatabaseStorage)
 
     def test_multiple_attachments_per_expense_and_cap(self):
         e = self.mk()
@@ -1019,3 +1028,93 @@ class PermissionMatrixTests(FinanceBase):
             self.as_user(u)
             self.assertEqual(self.client.get("/api/expenses/documents/").status_code, 403, role)
             self.assertEqual(self.client.get("/api/expenses/audit/").status_code, 403, role)
+
+
+# ============================================================ database storage
+class DatabaseStorageTests(FinanceBase):
+    """Render's disk is wiped on every deploy, so the default backend keeps file
+    bytes in PostgreSQL. These run against the real configured storage."""
+
+    def use_storage(self):
+        from .storage import DatabaseStorage
+
+        return DatabaseStorage()
+
+    def test_upload_download_roundtrip_without_touching_disk(self):
+        from .models import StoredFile
+
+        data = png((11, 22, 33))
+        self.assertEqual(self.upload("a.png", data).status_code, 201)
+        self.assertEqual(self.files_on_disk(), [])
+        row = StoredFile.objects.get()
+        self.assertEqual((row.size, bytes(row.content)), (len(data), data))
+        d = ExpenseDocument.objects.get()
+        res = self.client.get(f"/api/expenses/documents/{d.id}/file/")
+        self.assertEqual(b"".join(res.streaming_content), data)
+        self.assertEqual(self.client.get(f"/api/expenses/documents/{d.id}/file/?download=1").status_code, 200)
+
+    def test_replace_delete_and_cascade_clean_up_rows(self):
+        from .models import StoredFile
+
+        e = self.mk()
+        self.upload("a.png", png((1, 2, 3)), expense=e.id)
+        d = ExpenseDocument.objects.get()
+        new = pdf(["replacement"])
+        with self.captureOnCommitCallbacks(execute=True):
+            res = self.client.patch(f"/api/expenses/documents/{d.id}/", {"file": up("b.pdf", new)}, format="multipart")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(StoredFile.objects.count(), 1)
+        self.assertEqual(bytes(StoredFile.objects.get().content), new)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.delete(f"/api/expenses/{e.id}/")
+        self.assertEqual(StoredFile.objects.count(), 0)
+
+    def test_zip_and_signed_link_work_from_database_storage(self):
+        e = self.mk(title="Laptop")
+        self.upload("inv.pdf", pdf(["x"]), expense=e.id)
+        z = zipfile.ZipFile(io.BytesIO(self.client.get(f"/api/expenses/documents/zip/?ids={e.id}").content))
+        self.assertIn("included", z.read("manifest.csv").decode("utf-8-sig"))
+        self.assertTrue(z.read([n for n in z.namelist() if n.endswith("inv.pdf")][0]).startswith(b"%PDF"))
+        d = ExpenseDocument.objects.get()
+        url = self.client.post("/api/expenses/link/", {"path": f"/api/expenses/documents/{d.id}/file/"},
+                               format="json").data["url"].split("testserver")[1]
+        self.as_user(None)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_ocr_runs_on_a_database_stored_document(self):
+        self.upload("inv.pdf", pdf(INVOICE_LINES))
+        d = ExpenseDocument.objects.get()
+        res = self.client.post(f"/api/expenses/documents/{d.id}/extract/")
+        self.assertEqual(res.data["fields"]["vendor_gstin"], GSTIN)
+
+    def test_a_lost_file_gives_a_clear_message_and_can_be_replaced(self):
+        """Exactly what happened on Render with the old disk storage."""
+        from .models import StoredFile
+
+        self.upload("a.png", png((5, 5, 5)))
+        d = ExpenseDocument.objects.get()
+        StoredFile.objects.all().delete()   # simulate the bytes being gone
+        res = self.client.get(f"/api/expenses/documents/{d.id}/file/")
+        self.assertEqual(res.status_code, 404)
+        self.assertIn("no longer available", res.data["detail"])
+        fix = self.client.patch(f"/api/expenses/documents/{d.id}/", {"file": up("a2.png", png((6, 6, 6)))}, format="multipart")
+        self.assertEqual(fix.status_code, 200, fix.data)
+        self.assertEqual(self.client.get(f"/api/expenses/documents/{d.id}/file/").status_code, 200)
+
+    def test_storage_contract(self):
+        from django.core.files.base import ContentFile
+
+        from .storage import DatabaseStorage
+
+        s = DatabaseStorage()
+        name = s.save("x/y.bin", ContentFile(b"hello"))
+        self.assertTrue(s.exists(name))
+        self.assertEqual((s.size(name), s.open(name).read()), (5, b"hello"))
+        self.assertNotEqual(s.save("x/y.bin", ContentFile(b"other")), name)   # never overwrites silently
+        s.delete(name)
+        s.delete(name)                                                       # deleting twice is fine
+        self.assertFalse(s.exists(name))
+        with self.assertRaises(FileNotFoundError):
+            s.open(name)
+        with self.assertRaises(NotImplementedError):
+            s.url(name)
