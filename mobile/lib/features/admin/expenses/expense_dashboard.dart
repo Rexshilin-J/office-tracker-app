@@ -28,6 +28,7 @@ class _ExpenseDashboardState extends State<ExpenseDashboard> with AutomaticKeepA
   String? error;
   bool monthOnly = true;
   bool _ranRecurring = false;
+  bool _choseScope = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -70,6 +71,11 @@ class _ExpenseDashboardState extends State<ExpenseDashboard> with AutomaticKeepA
         alerts = asMap(r[1]);
         loading = false;
         error = null;
+        if (!_choseScope) {
+          // An empty current month looks broken - start on "All" instead.
+          monthOnly = asMapList(s['by_category_month']).isNotEmpty;
+          _choseScope = true;
+        }
       });
     } on ApiException catch (e) {
       if (mounted) {
@@ -98,9 +104,11 @@ class _ExpenseDashboardState extends State<ExpenseDashboard> with AutomaticKeepA
       Kpi(
         label: 'This month',
         value: fmtMoney(month),
-        hint: delta == null
-            ? '${s['this_month_count'] ?? 0} entries'
-            : '${delta >= 0 ? '▲' : '▼'} ${delta.abs().toStringAsFixed(0)}% vs last month',
+        hint: month == 0 && last > 0
+            ? 'Nothing yet • last month ${fmtMoney(last)}'
+            : delta == null
+                ? '${s['this_month_count'] ?? 0} entries'
+                : '${delta >= 0 ? '▲' : '▼'} ${delta.abs().toStringAsFixed(0)}% vs last month',
         icon: Icons.account_balance_wallet_outlined,
         color: kAccent,
         onTap: () => widget.onGoTo(1),
@@ -250,7 +258,7 @@ class _ExpenseDashboardState extends State<ExpenseDashboard> with AutomaticKeepA
                             margin: const EdgeInsets.symmetric(horizontal: 7),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(6),
-                              color: isLast ? kAccent : kAccent.withValues(alpha: 0.28),
+                              color: (isLast || v == maxV) ? kAccent : kAccent.withValues(alpha: 0.28),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -276,7 +284,10 @@ class _ExpenseDashboardState extends State<ExpenseDashboard> with AutomaticKeepA
         style: const ButtonStyle(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
         segments: const [ButtonSegment(value: true, label: Text('Month')), ButtonSegment(value: false, label: Text('All'))],
         selected: {monthOnly},
-        onSelectionChanged: (v) => setState(() => monthOnly = v.first),
+        onSelectionChanged: (v) => setState(() {
+          monthOnly = v.first;
+          _choseScope = true;
+        }),
       ),
       child: rows.isEmpty || total <= 0
           ? const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('No spending in this period.', style: TextStyle(color: kMuted)))
