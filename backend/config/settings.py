@@ -243,6 +243,27 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
-# Expense receipt upload limits (5 MB).
-DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
-FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+# Expense documents (invoices / receipts) are PRIVATE: stored outside MEDIA_ROOT
+# and only ever served through authenticated API views.
+# On Render the disk is ephemeral - point PRIVATE_MEDIA_ROOT at a persistent
+# disk, or swap STORAGES["expense_docs"] for an S3-compatible backend.
+PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", BASE_DIR / "private_media"))
+
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    "expense_docs": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {"location": str(PRIVATE_MEDIA_ROOT), "base_url": None},
+    },
+}
+
+# Upload limits. Individual expense documents may be up to 10 MB; the request
+# body limit leaves room for multipart overhead.
+EXPENSE_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024
+EXPENSE_DOCUMENT_MAX_PER_RECORD = 20
+DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024  # larger files stream to a temp file
+
+# Lifetime of signed download links handed to the mobile/web app.
+EXPENSE_LINK_TTL_SECONDS = 300

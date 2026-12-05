@@ -2,7 +2,9 @@ from django.contrib import admin
 
 from django.utils import timezone
 
-from .models import Expense, ExpenseClaim
+from .models import (
+    Expense, ExpenseAuditLog, ExpenseCategory, ExpenseClaim, ExpenseDocument, ProjectBudget, RecurringExpense,
+)
 
 
 @admin.register(Expense)
@@ -38,3 +40,39 @@ class ExpenseClaimAdmin(admin.ModelAdmin):
             obj.reviewed_by = request.user
             obj.reviewed_at = timezone.now()
         super().save_model(request, obj, form, change)
+
+
+@admin.register(ExpenseCategory)
+class ExpenseCategoryAdmin(admin.ModelAdmin):
+    list_display = ("label", "key", "is_active", "requires_invoice", "sort_order")
+
+
+@admin.register(ExpenseDocument)
+class ExpenseDocumentAdmin(admin.ModelAdmin):
+    list_display = ("original_name", "expense", "claim", "doc_type", "size", "uploaded_by", "uploaded_at")
+    readonly_fields = ("file", "sha256", "content_type", "size", "uploaded_by")
+
+
+@admin.register(ProjectBudget)
+class ProjectBudgetAdmin(admin.ModelAdmin):
+    list_display = ("project", "amount", "alert_percent")
+
+
+@admin.register(RecurringExpense)
+class RecurringExpenseAdmin(admin.ModelAdmin):
+    list_display = ("title", "amount", "frequency", "next_run", "is_active")
+
+
+@admin.register(ExpenseAuditLog)
+class ExpenseAuditLogAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "actor_name", "action", "summary")
+    readonly_fields = [f.name for f in ExpenseAuditLog._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

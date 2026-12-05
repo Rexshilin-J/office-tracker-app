@@ -1,9 +1,9 @@
 
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
 from django.conf import settings
 from django.conf.urls.static import static
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from config.health_check import health_check
 
 def api_home(request):
@@ -41,5 +41,14 @@ urlpatterns = [
     path("api/health/", health_check, name="health-check"),
 ]
 
+def _media_forbidden(request, *args, **kwargs):
+    raise Http404
+
+
 if settings.DEBUG:
+    # Expense receipts are sensitive: never serve them from the public /media/
+    # route. They are only available through the authenticated expense API.
+    urlpatterns += [
+        re_path(r"^media/(expense_receipts|expense_claim_receipts)/", _media_forbidden),
+    ]
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -27,6 +27,13 @@ Map<String, dynamic> asMap(dynamic data) {
   return {};
 }
 
+/// A file chosen on the device, ready to be uploaded.
+class UploadFile {
+  final String name;
+  final Uint8List bytes;
+  const UploadFile(this.name, this.bytes);
+}
+
 class Api {
   Api._();
   static final Api instance = Api._();
@@ -60,6 +67,46 @@ class Api {
 
   Future<dynamic> delete(String path) =>
       _send('DELETE', path);
+
+  /// Multipart upload (documents). [fieldName] may repeat for several files.
+  /// Use method 'PATCH' to replace a file on an existing record.
+  Future<dynamic> upload(
+    String path, {
+    String method = 'POST',
+    Map<String, String> fields = const {},
+    required List<UploadFile> files,
+    String fieldName = 'file',
+  }) async {
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    final req = http.MultipartRequest(method, Uri.parse('$baseUrl$normalizedPath'));
+    req.headers['Accept'] = 'application/json';
+    if (token != null) req.headers['Authorization'] = 'Token $token';
+    req.fields.addAll(fields);
+    for (final f in files) {
+      req.files.add(http.MultipartFile.fromBytes(fieldName, f.bytes, filename: f.name));
+    }
+    late http.Response res;
+    try {
+      final streamed = await req.send().timeout(const Duration(seconds: 120));
+      res = await http.Response.fromStream(streamed);
+    } catch (e) {
+      throw ApiException(
+        'Upload failed - could not reach the server ($baseUrl).\n'
+        'Check your internet connection. (${e.runtimeType})',
+      );
+    }
+    dynamic data;
+    if (res.bodyBytes.isNotEmpty) {
+      try {
+        data = jsonDecode(utf8.decode(res.bodyBytes));
+      } catch (_) {
+        data = null;
+      }
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return data;
+    if (res.statusCode == 401 && token != null) onUnauthorized?.call();
+    throw ApiException(_message(data, res.statusCode), status: res.statusCode, data: data);
+  }
 
   /// GET a binary response (e.g. a screenshot) with the login token.
   Future<Uint8List> getBytes(String path) async {

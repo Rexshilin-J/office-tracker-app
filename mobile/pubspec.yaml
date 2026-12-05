@@ -17,6 +17,9 @@ dependencies:
   http: ^1.2.2
   shared_preferences: ^2.3.2
   image_picker: ^1.1.2
+  # Expense documents: pick JPG/PNG/PDF/XLS/XLSX/CSV, and open signed download links.
+  file_picker: ^8.1.2
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:
