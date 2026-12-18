@@ -3,6 +3,8 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
+from apps.accounts.models import EmployeeProfile
+
 from .models import Lead, LeadActivity
 from .services import client_model, project_model
 
@@ -10,9 +12,12 @@ User = get_user_model()
 
 
 def make_user(username, role):
-    return User.objects.create_user(
-        username=username, password='pass12345', role=role,
+    # The role lives in EmployeeProfile (Django's User has no `role` field).
+    user = User.objects.create_user(
+        username=username, password='pass12345',
         email=f'{username}@example.com')
+    EmployeeProfile.objects.create(user=user, employee_id=f'ID-{username}', role=role)
+    return user
 
 
 class ConvertLeadTests(APITestCase):
@@ -244,3 +249,27 @@ class ConvertLeadTests(APITestCase):
         lead.refresh_from_db()
         r = self.client.get('/api/leads/', {'client': lead.converted_client_id})
         self.assertEqual(len(r.data), 1)
+
+
+class LeadsTokenAuthTests(APITestCase):
+    """The mobile app sends `Authorization: Token ...` (force_authenticate in the
+    tests above skips authentication, so it could not catch a missing auth class)."""
+
+    def call(self, role):
+        from rest_framework.authtoken.models import Token
+
+        user = make_user(f'u_{role.lower()}', role)
+        token = Token.objects.create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+        return self.client.get('/api/leads/')
+
+    def test_roles_with_access_can_list_leads(self):
+        for role in ('SUPER_ADMIN', 'HR', 'MANAGER'):
+            self.assertEqual(self.call(role).status_code, 200, role)
+
+    def test_employee_is_refused(self):
+        self.assertEqual(self.call('EMPLOYEE').status_code, 403)
+
+    def test_no_token_is_refused(self):
+        self.client.credentials()
+        self.assertIn(self.client.get('/api/leads/').status_code, (401, 403))

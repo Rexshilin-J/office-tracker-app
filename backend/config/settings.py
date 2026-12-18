@@ -87,6 +87,9 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
 
+    # Compress JSON responses (lists/dashboards shrink 5-10x) - big win on mobile data.
+    "django.middleware.gzip.GZipMiddleware",
+
     # Serves /static/ (Django admin css/js) on Render
     "whitenoise.middleware.WhiteNoiseMiddleware",
 
@@ -160,10 +163,16 @@ if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=60,
+            # Keep connections open between requests. Opening a new SSL
+            # connection to a remote database costs several round trips.
+            conn_max_age=int(os.getenv("DB_CONN_MAX_AGE", "300")),
             ssl_require=True,
         )
     }
+    # Supabase's pooler on port 6543 is PgBouncer-style "transaction" pooling,
+    # which cannot keep server-side cursors between queries.
+    if ":6543/" in DATABASE_URL:
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:
     # Local fallback database
     DATABASES = {
@@ -203,6 +212,18 @@ AUTH_PASSWORD_VALIDATORS = [
             "NumericPasswordValidator"
         ),
     },
+]
+
+
+# Faster logins: see apps/accounts/hashers.py. The older algorithms stay in the
+# list so every existing password keeps working. (The stock PBKDF2 hasher is
+# deliberately NOT listed: it is replaced by the faster subclass.)
+PASSWORD_HASHERS = [
+    "apps.accounts.hashers.FastPBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.BCryptSHA256PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
 ]
 
 

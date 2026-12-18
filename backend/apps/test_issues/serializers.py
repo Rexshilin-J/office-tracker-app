@@ -48,7 +48,12 @@ class TestIssueSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "reported_by", "created_at", "updated_at"]
 
     def get_has_screenshot(self, obj):
-        return bool(obj.screenshot_data)
+        # Loaded (just created / updated / fetched with the image): trust it.
+        if "screenshot_data" in obj.__dict__:
+            return bool(obj.screenshot_data)
+        # Lists skip the (large) image column; the query supplies this flag.
+        flag = getattr(obj, "has_shot", None)
+        return bool(flag) if flag is not None else bool(obj.screenshot_data)
 
     def validate_page(self, value):
         value = value.strip()

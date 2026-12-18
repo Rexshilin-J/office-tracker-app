@@ -18,7 +18,8 @@ class ProjectSerializer(serializers.ModelSerializer):
     )
     team_members = serializers.PrimaryKeyRelatedField(
         many=True,
-        queryset=User.objects.filter(is_active=True),
+        # client (customer) logins can never be put on a project team
+        queryset=User.objects.filter(is_active=True, client_account__isnull=True),
         required=False,
     )
 

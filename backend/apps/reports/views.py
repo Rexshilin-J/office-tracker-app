@@ -1,26 +1,24 @@
 from datetime import timedelta
 
-from django.contrib.auth import get_user_model
 from django.db.models import Count, DurationField, ExpressionWrapper, F, Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date
-from rest_framework.authentication import TokenAuthentication
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.authentication import TokenAuthentication
 from apps.accounts.permissions import (
     capability,
     managed_projects,
     managed_tasks,
     managed_time_entries,
+    staff_users,
 )
 from apps.attendance.models import Attendance
 from apps.projects.models import Project
 from apps.tasks.models import Task
 from apps.time_tracking.models import TimeEntry
-
-User = get_user_model()
 
 
 def get_date_range(request):
@@ -256,7 +254,12 @@ class WorkTimeReportAPIView(WorkReportBase):
 
 
 class DashboardAPIView(ReportView):
-    """GET /api/reports/dashboard/ -> one-call summary for the management home screen."""
+    """GET /api/reports/dashboard/ -> one-call summary for the management home screen.
+
+    Every database round trip to a remote Postgres costs real time, so the
+    numbers are gathered with a handful of aggregate queries (about 10 in all)
+    instead of one query per number (it used to be 27).
+    """
 
     permission_classes = [capability("view_dashboard")]
 
@@ -264,19 +267,36 @@ class DashboardAPIView(ReportView):
         today = timezone.localdate()
         now = timezone.now()
 
-        # Admins are not "employees" for attendance numbers.
-        staff = User.objects.filter(is_active=True, is_staff=False, is_superuser=False)
+        # Admins and clients are not "employees" for attendance numbers.
+        staff = staff_users().filter(is_active=True, is_staff=False, is_superuser=False)
         total_employees = staff.count()
 
-        todays = Attendance.objects.filter(
-            date=today, user__in=staff, check_in__isnull=False
-        ).select_related("user")
-        checked_in = todays.count()
-        checked_out = todays.filter(check_out__isnull=False).count()
+        # Today's check-ins: fetched once, counted in Python.
+        todays = list(
+            Attendance.objects.filter(
+                date=today, user__in=staff, check_in__isnull=False
+            )
+            .select_related("user")
+            .order_by("check_in")
+        )
+        checked_in = len(todays)
+        checked_out = sum(1 for a in todays if a.check_out)
 
         my_projects = managed_projects(request.user)
         tasks = managed_tasks(request.user)
-        overdue = tasks.filter(due_date__lt=today).exclude(status="COMPLETED").count()
+        task_counts = tasks.aggregate(
+            total=Count("id"),
+            todo=Count("id", filter=Q(status="TODO")),
+            in_progress=Count("id", filter=Q(status="IN_PROGRESS")),
+            in_review=Count("id", filter=Q(status="IN_REVIEW")),
+            completed=Count("id", filter=Q(status="COMPLETED")),
+            overdue=Count("id", filter=Q(due_date__lt=today) & ~Q(status="COMPLETED")),
+        )
+        project_counts = my_projects.aggregate(
+            total=Count("id"),
+            in_progress=Count("id", filter=Q(status="IN_PROGRESS")),
+            completed=Count("id", filter=Q(status="COMPLETED")),
+        )
 
         my_entries = managed_time_entries(request.user)
         today_seconds = (
@@ -287,22 +307,31 @@ class DashboardAPIView(ReportView):
         )
 
         # Running/paused timers, whatever day they were started on.
-        active_entries = my_entries.filter(
-            status__in=["RUNNING", "PAUSED"]
-        ).select_related("user", "task")
+        active_entries = list(
+            my_entries.filter(status__in=["RUNNING", "PAUSED"]).select_related(
+                "user", "task"
+            )
+        )
 
-        # Seven-day attendance series (real records only).
+        # Seven-day attendance series (real records only) - one grouped query.
         week_start = today - timedelta(days=6)
+        per_day = {
+            row["date"]: row["n"]
+            for row in Attendance.objects.filter(
+                date__range=(week_start, today),
+                user__in=staff,
+                check_in__isnull=False,
+            )
+            .values("date")
+            .annotate(n=Count("id"))
+        }
         weekly_rows = []
         for offset in range(7):
             day = week_start + timedelta(days=offset)
-            present_count = Attendance.objects.filter(
-                date=day, user__in=staff, check_in__isnull=False
-            ).count()
             weekly_rows.append({
                 "date": day.isoformat(),
                 "label": day.strftime("%a"),
-                "present": present_count,
+                "present": per_day.get(day, 0),
             })
 
         # A compact activity feed assembled from the latest attendance and task
@@ -315,7 +344,7 @@ class DashboardAPIView(ReportView):
                 "timestamp": timezone.localtime(row.updated_at).strftime("%d %b, %I:%M %p"),
                 "message": f"{row.user.username} {action}",
             })
-        for row in tasks.select_related("assigned_to").order_by("-updated_at")[:5]:
+        for row in tasks.order_by("-updated_at")[:5]:
             recent_activities.append({
                 "sort_at": row.updated_at,
                 "timestamp": timezone.localtime(row.updated_at).strftime("%d %b, %I:%M %p"),
@@ -341,19 +370,19 @@ class DashboardAPIView(ReportView):
                     "not_checked_in": max(0, total_employees - checked_in),
                 },
                 "projects": {
-                    "total": my_projects.count(),
-                    "in_progress": my_projects.filter(status="IN_PROGRESS").count(),
-                    "completed": my_projects.filter(status="COMPLETED").count(),
+                    "total": project_counts["total"],
+                    "in_progress": project_counts["in_progress"],
+                    "completed": project_counts["completed"],
                 },
                 "tasks": {
-                    "total": tasks.count(),
-                    "todo": tasks.filter(status="TODO").count(),
-                    "in_progress": tasks.filter(status="IN_PROGRESS").count(),
-                    "in_review": tasks.filter(status="IN_REVIEW").count(),
-                    "completed": tasks.filter(status="COMPLETED").count(),
-                    "overdue": overdue,
+                    "total": task_counts["total"],
+                    "todo": task_counts["todo"],
+                    "in_progress": task_counts["in_progress"],
+                    "in_review": task_counts["in_review"],
+                    "completed": task_counts["completed"],
+                    "overdue": task_counts["overdue"],
                 },
-                "active_timers": active_entries.count(),
+                "active_timers": len(active_entries),
                 "tracked_seconds_today": today_seconds,
                 "active_timer_list": [
                     {
@@ -370,7 +399,7 @@ class DashboardAPIView(ReportView):
                         "check_in": a.check_in,
                         "check_out": a.check_out,
                     }
-                    for a in todays.order_by("check_in")
+                    for a in todays
                 ],
             }
         )

@@ -1,11 +1,12 @@
 import base64
 
+from django.db.models import BooleanField, Case, Value, When
 from django.http import HttpResponse
 from rest_framework import generics
-from rest_framework.authentication import TokenAuthentication
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 
+from apps.accounts.authentication import TokenAuthentication
 from apps.accounts.permissions import can, managed_projects, visible_projects
 from apps.notifications.signals import notify
 
@@ -13,10 +14,25 @@ from .models import TestIssue
 from .serializers import TestIssueSerializer
 
 
-def visible_issues(user):
-    """Issues of every project the user can see (Admin: all, others: their team)."""
-    return TestIssue.objects.filter(project__in=visible_projects(user)).select_related(
+def visible_issues(user, with_image=False):
+    """Issues of every project the user can see (Admin: all, others: their team).
+
+    A screenshot is stored in the row as base64 text (up to ~2.7 MB each). Lists
+    and detail screens only need to know WHETHER there is one, so by default the
+    image column is not read from the database at all; `has_shot` is computed
+    by the database instead. Pass with_image=True to load the picture itself.
+    """
+    qs = TestIssue.objects.filter(project__in=visible_projects(user)).select_related(
         "project", "reported_by"
+    )
+    if with_image:
+        return qs
+    return qs.defer("screenshot_data").annotate(
+        has_shot=Case(
+            When(screenshot_data="", then=Value(False)),
+            default=Value(True),
+            output_field=BooleanField(),
+        )
     )
 
 
@@ -112,7 +128,7 @@ class TestIssueScreenshotAPIView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return visible_issues(self.request.user)
+        return visible_issues(self.request.user, with_image=True)
 
     def get(self, request, pk):
         issue = self.get_queryset().filter(pk=pk).first()

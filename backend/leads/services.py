@@ -10,6 +10,8 @@ from django.apps import apps
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+
+from apps.accounts.permissions import get_role
 from rest_framework.exceptions import ValidationError
 
 from .models import CLIENT_MODEL, PROJECT_MODEL, Lead, LeadActivity
@@ -189,7 +191,7 @@ def _convert(*, lead_id, user, data):
                     'message': 'A client with the same phone, email or company name already exists.',
                     'duplicates': duplicates,
                 })
-            if getattr(user, 'role', None) != 'SUPER_ADMIN':
+            if get_role(user) != 'SUPER_ADMIN':
                 raise ConversionError(403, {
                     'code': 'duplicate_not_allowed',
                     'message': 'You are not allowed to create a duplicate client.',

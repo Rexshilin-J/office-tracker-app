@@ -1,13 +1,15 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from apps.accounts.authentication import TokenAuthentication
 
 from .permissions import (
     EMPLOYEE,
@@ -17,6 +19,7 @@ from .permissions import (
     capabilities_for,
     capability,
     get_role,
+    staff_users,
 )
 from .serializers import EmployeeRegistrationSerializer, EmployeeUpdateSerializer
 
@@ -35,6 +38,13 @@ def serialize_user(user, with_capabilities=False):
         "work_mode": profile.work_mode if profile else "",
         "phone": profile.phone if profile else "",
     }
+    account = getattr(user, "client_account", None)
+    if account is not None:
+        # A client login: tell the app which company it belongs to.
+        data["client"] = {
+            "id": account.client_id,
+            "company_name": account.client.company_name,
+        }
     if with_capabilities:
         data["capabilities"] = capabilities_for(user)
     return data
@@ -75,15 +85,31 @@ def find_login_user(identifier):
     ident = (identifier or "").strip()
     if not ident:
         return None
+
+    # ONE query for every possible match (it used to be up to four), with the
+    # profile / client account loaded too so nothing else is needed afterwards.
+    candidates = list(
+        User.objects.select_related("employee_profile", "client_account__client")
+        .filter(
+            Q(username__iexact=ident)
+            | Q(email__iexact=ident)
+            | Q(employee_profile__employee_id__iexact=ident)
+        )[:50]
+    )
+    low = ident.lower()
+
+    def employee_id(user):
+        profile = getattr(user, "employee_profile", None)
+        return (profile.employee_id if profile else "").lower()
+
     for matches in (
-        User.objects.filter(username=ident),
-        User.objects.filter(employee_profile__employee_id__iexact=ident),
-        User.objects.filter(username__iexact=ident),
-        User.objects.filter(email__iexact=ident),
+        [u for u in candidates if u.username == ident],
+        [u for u in candidates if employee_id(u) == low],
+        [u for u in candidates if u.username.lower() == low],
+        [u for u in candidates if (u.email or "").lower() == low],
     ):
-        found = list(matches[:2])
-        if len(found) == 1:
-            return found[0]
+        if len(matches) == 1:
+            return matches[0]
     return None
 
 
@@ -107,6 +133,18 @@ class LoginAPIView(APIView):
             return Response(
                 {"detail": "Invalid username or password."},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # authenticate() returns a fresh User object; reuse the one that already
+        # has its profile / client account loaded.
+        if candidate is not None and candidate.pk == user.pk:
+            user = candidate
+
+        account = getattr(user, "client_account", None)
+        if account is not None and not account.client.is_active:
+            return Response(
+                {"detail": "This client account has been disabled. Please contact the office."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         token, _ = Token.objects.get_or_create(user=user)
@@ -146,7 +184,12 @@ class EmployeeListAPIView(APIView):
     permission_classes = [capability("view_employees")]
 
     def get(self, request):
-        users = User.objects.select_related("employee_profile").order_by("username")
+        # Client (customer) logins are not part of the staff directory.
+        users = (
+            staff_users()
+            .select_related("employee_profile", "client_account")
+            .order_by("username")
+        )
         people = [serialize_user(u) for u in users]
 
         # Managers only need people they can assign work to.
@@ -168,7 +211,7 @@ class EmployeeDetailAPIView(APIView):
 
     def get_user(self, pk):
         return get_object_or_404(
-            User.objects.select_related("employee_profile"), pk=pk
+            staff_users().select_related("employee_profile", "client_account"), pk=pk
         )
 
     def deny(self, message):

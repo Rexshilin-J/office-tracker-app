@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from apps.accounts.permissions import get_role
+
 from .models import Lead, LeadActivity
 
 User = get_user_model()
@@ -148,12 +150,12 @@ class ConvertProjectSerializer(serializers.Serializer):
         return v
 
     def validate_project_manager(self, user):
-        if user is not None and getattr(user, 'role', None) != 'MANAGER':
+        if user is not None and get_role(user) != 'MANAGER':
             raise serializers.ValidationError('Project manager must have the Manager role.')
         return user
 
     def validate_team_members(self, users):
-        bad = [u.get_username() for u in users if getattr(u, 'role', None) == 'SUPER_ADMIN']
+        bad = [u.get_username() for u in users if get_role(u) == 'SUPER_ADMIN']
         if bad:
             raise serializers.ValidationError(
                 'Super admins cannot be added as team members: ' + ', '.join(bad))

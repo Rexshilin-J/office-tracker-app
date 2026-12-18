@@ -5,6 +5,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
+from apps.accounts.authentication import TokenAuthentication
+
 from .models import Lead, LeadActivity
 from .permissions import CanConvertLeads, CanManageLeads
 from .serializers import (ActivityCreateSerializer, ConvertSerializer,
@@ -14,6 +16,9 @@ from .services import ConversionError, convert_lead
 
 
 class LeadViewSet(ModelViewSet):
+    # Without this DRF falls back to Session/Basic auth and ignores the app's
+    # "Authorization: Token ..." header -> "Authentication credentials were not provided".
+    authentication_classes = [TokenAuthentication]
     permission_classes = [CanManageLeads]
 
     def get_queryset(self):

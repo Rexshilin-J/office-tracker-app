@@ -105,21 +105,65 @@ class StatusChip extends StatelessWidget {
 
 /// Auto-refreshes a screen every [pollInterval]. This is what makes the app
 /// feel "live": data re-loads in the background without the user doing anything.
+///
+/// Speed rules (so polling never makes the server - or the phone - slower):
+///  * a new refresh never starts while the previous one is still running
+///    (before, a slow server got more and more overlapping requests);
+///  * nothing is requested while the app is in the background, or while the
+///    screen is hidden behind another screen / another tab;
+///  * when the app comes back to the foreground it refreshes straight away.
 mixin LivePolling<T extends StatefulWidget> on State<T> {
   Timer? _pollTimer;
-  Duration get pollInterval => const Duration(seconds: 8);
+  bool _pollBusy = false;
+  _PollLifecycle? _pollLifecycle;
+
+  Duration get pollInterval => const Duration(seconds: 15);
 
   Future<void> refresh();
 
+  bool get _canPoll {
+    if (!mounted) return false;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return false;
+    return TickerMode.of(context); // false while covered by another screen
+  }
+
+  Future<void> _poll() async {
+    if (_pollBusy || !_canPoll) return;
+    _pollBusy = true;
+    try {
+      await refresh();
+    } finally {
+      _pollBusy = false;
+    }
+  }
+
   void startPolling() {
-    refresh();
-    _pollTimer = Timer.periodic(pollInterval, (_) => refresh());
+    _pollBusy = true;
+    refresh().whenComplete(() {
+      _pollBusy = false;
+    });
+    _pollTimer = Timer.periodic(pollInterval, (_) => _poll());
+    _pollLifecycle = _PollLifecycle(_poll);
+    WidgetsBinding.instance.addObserver(_pollLifecycle!);
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    final observer = _pollLifecycle;
+    if (observer != null) WidgetsBinding.instance.removeObserver(observer);
     super.dispose();
+  }
+}
+
+class _PollLifecycle with WidgetsBindingObserver {
+  final Future<void> Function() onResumed;
+  _PollLifecycle(this.onResumed);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) onResumed();
   }
 }
 

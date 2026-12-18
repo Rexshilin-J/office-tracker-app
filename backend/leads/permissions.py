@@ -1,14 +1,17 @@
 from django.conf import settings
 from rest_framework.permissions import BasePermission
 
-# Roles live in user.role (EMPLOYEE / MANAGER / HR / SUPER_ADMIN).
+from apps.accounts.permissions import get_role
+
+# The role comes from apps.accounts (EmployeeProfile): EMPLOYEE / MANAGER / HR / SUPER_ADMIN.
+# (Django's User has no `role` attribute - reading it made every request 403.)
 # Override in settings.py if you want a different split.
 LEAD_ROLES = set(getattr(settings, 'LEADS_ROLES', ['SUPER_ADMIN', 'HR', 'MANAGER']))
 CONVERT_ROLES = set(getattr(settings, 'LEADS_CONVERT_ROLES', ['SUPER_ADMIN']))
 
 
 def _role(request):
-    return getattr(request.user, 'role', None)
+    return get_role(request.user)
 
 
 class CanManageLeads(BasePermission):

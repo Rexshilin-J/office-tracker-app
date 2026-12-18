@@ -6,6 +6,11 @@ Roles
   HR           manages employees (edit / deactivate / password) and attendance
   MANAGER      manages projects and tasks of their own projects, sees their team
   EMPLOYEE     works on assigned tasks, checks in/out, tracks time
+  CLIENT       a customer's own login (see apps/clients). Sees only their
+               company's projects through /api/client-portal/ - nothing else.
+               Clients have no EmployeeProfile; they are recognised by their
+               ClientAccount, and apps/accounts/authentication.py keeps them
+               out of every other endpoint.
 
 To change who can do what, edit CAPABILITIES below - nothing else.
 """
@@ -16,6 +21,7 @@ SUPER_ADMIN = "SUPER_ADMIN"
 HR = "HR"
 MANAGER = "MANAGER"
 EMPLOYEE = "EMPLOYEE"
+CLIENT = "CLIENT"
 
 CAPABILITIES = {
     # create users, change roles, permanently delete users, manage clients
@@ -34,6 +40,8 @@ CAPABILITIES = {
     "view_dashboard": {SUPER_ADMIN, HR, MANAGER},
     "view_attendance_report": {SUPER_ADMIN, HR},
     "view_work_reports": {SUPER_ADMIN, MANAGER},
+    # the read-only customer portal (/api/client-portal/)
+    "client_portal": {CLIENT},
 }
 
 
@@ -50,10 +58,20 @@ def get_role(user):
     if user.is_superuser or role == "ADMIN":  # "ADMIN" = legacy value
         role = SUPER_ADMIN
     elif role is None:
-        role = SUPER_ADMIN if user.is_staff else EMPLOYEE
+        if getattr(user, "client_account", None) is not None:
+            role = CLIENT
+        else:
+            role = SUPER_ADMIN if user.is_staff else EMPLOYEE
 
     user._role_cache = role
     return role
+
+
+def staff_users():
+    """Every user who is NOT a client login (employees, HR, managers, admins)."""
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(client_account__isnull=True)
 
 
 def can(user, capability):
@@ -94,11 +112,19 @@ def visible_projects(user):
     role = get_role(user)
     if role == SUPER_ADMIN:
         return Project.objects.all()
+    if role == CLIENT:
+        return Project.objects.filter(client__accounts__user=user)
+
+    # Team membership is checked with a sub-query instead of a JOIN, so no
+    # DISTINCT is needed (DISTINCT over wide project rows is slow).
+    member_of = Project.team_members.through.objects.filter(user_id=user.pk).values(
+        "project_id"
+    )
     if role == MANAGER:
         return Project.objects.filter(
-            Q(project_manager=user) | Q(created_by=user) | Q(team_members=user)
-        ).distinct()
-    return Project.objects.filter(team_members=user).distinct()
+            Q(project_manager=user) | Q(created_by=user) | Q(pk__in=member_of)
+        )
+    return Project.objects.filter(pk__in=member_of)
 
 
 def managed_tasks(user):

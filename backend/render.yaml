@@ -4,7 +4,9 @@ services:
     runtime: python
     rootDir: backend
     buildCommand: bash build.sh
-    startCommand: gunicorn config.wsgi:application
+    # 2 workers x 4 threads: requests no longer queue behind each other (the
+    # default is ONE worker handling ONE request at a time).
+    startCommand: gunicorn config.wsgi:application --workers 2 --threads 4 --timeout 120 --keep-alive 5
     healthCheckPath: /api/health/
     envVars:
       - key: PYTHON_VERSION

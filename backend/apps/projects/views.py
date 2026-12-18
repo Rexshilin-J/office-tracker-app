@@ -1,10 +1,8 @@
 
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
 from rest_framework import generics
-from rest_framework.authentication import TokenAuthentication
 from rest_framework.permissions import IsAuthenticated
 
+from apps.accounts.authentication import TokenAuthentication
 from apps.accounts.permissions import (
     MANAGER,
     capability,
@@ -14,37 +12,15 @@ from apps.accounts.permissions import (
 )
 
 from .models import Project
+from .queries import with_full_summary
 from .serializers import ProjectSerializer
 
 
 def project_queryset(user, write=False):
     """Projects visible (or editable, if write) to the user, with summaries."""
-    from apps.time_tracking.models import TimeEntry
-
-    tracked = (
-        TimeEntry.objects.filter(task__project=OuterRef("pk"), status="STOPPED")
-        .values("task__project")
-        .annotate(total=Sum("duration_seconds"))
-        .values("total")
-    )
     qs = managed_projects(user) if write else visible_projects(user)
-    return (
-        qs.select_related("client", "project_manager")
-        .prefetch_related("team_members")
-        .annotate(
-            total_tasks_n=Count("tasks", distinct=True),
-            completed_tasks_n=Count(
-                "tasks", filter=Q(tasks__status="COMPLETED"), distinct=True
-            ),
-            pending_issues_n=Count(
-                "test_issues",
-                filter=~Q(test_issues__status__in=["VERIFIED", "WONT_FIX"]),
-                distinct=True,
-            ),
-            tracked_n=Coalesce(
-                Subquery(tracked, output_field=IntegerField()), Value(0)
-            ),
-        )
+    return with_full_summary(
+        qs.select_related("client", "project_manager").prefetch_related("team_members")
     )
 
 
@@ -54,7 +30,13 @@ class ProjectListCreateAPIView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return project_queryset(self.request.user)
+        qs = project_queryset(self.request.user)
+        # ?client=<id> lets the client screen ask only for its own projects
+        # instead of downloading every project and filtering on the phone.
+        client_id = self.request.query_params.get("client")
+        if client_id and client_id.isdigit():
+            qs = qs.filter(client_id=int(client_id))
+        return qs
 
     def get_permissions(self):
         if self.request.method == "POST":

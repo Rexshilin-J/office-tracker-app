@@ -12,11 +12,11 @@ and swallowed inside their own savepoint.
 """
 import logging
 
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models.signals import m2m_changed, post_save, pre_save
 from django.dispatch import receiver
 
+from apps.accounts.permissions import staff_users
 from apps.projects.models import Project
 from apps.tasks.models import Task
 
@@ -135,5 +135,6 @@ def added_to_project(sender, instance, action, reverse, pk_set, **kwargs):
 def announcement_posted(sender, instance, created, **kwargs):
     if not created:
         return
-    ids = get_user_model().objects.filter(is_active=True).values_list("pk", flat=True)
+    # Company announcements are for staff, not for client (customer) logins.
+    ids = staff_users().filter(is_active=True).values_list("pk", flat=True)
     notify(ids, "ANNOUNCEMENT", instance.title, instance.message)

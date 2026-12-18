@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
+import 'client_detail.dart';
 // import 'attendance_manage.dart'; // Attendance tab hidden
 
 class PeopleTab extends StatelessWidget {
@@ -370,7 +371,10 @@ class _ClientsListState extends State<_ClientsList>
     }
   }
 
+  /// New client = company details + (optional) login, in one form, like a
+  /// staff account. Edit = company details only (logins are managed per login).
   Future<void> _openForm([Map<String, dynamic>? c]) async {
+    int? createdId; // set once the company exists, so a retry never duplicates it
     final saved = await showSubmitForm(
       context,
       title: c == null ? 'New client' : 'Edit client',
@@ -383,18 +387,82 @@ class _ClientsListState extends State<_ClientsList>
         FDef('website', 'Website (https://...)', initial: c?['website']),
         FDef('address', 'Address', type: FType.multiline, initial: c?['address']),
         FDef('notes', 'Notes', type: FType.multiline, initial: c?['notes']),
+        if (c == null) ...const [
+          FDef('login_username', 'Login username (client sign-in)'),
+          FDef('login_password', 'Login password (min 8)',
+              type: FType.password),
+        ],
       ],
-      submit: (values) {
+      submit: (values) async {
+        final loginUser = (values['login_username'] ?? '').toString().trim();
+        final loginPass = (values['login_password'] ?? '').toString();
+        if (c == null && loginUser.isNotEmpty && loginPass.length < 8) {
+          throw ApiException('Login password minimum 8 characters venum.');
+        }
         final body = cleanPayload(
-          values,
+          Map<String, dynamic>.of(values)
+            ..remove('login_username')
+            ..remove('login_password'),
           text: {'contact_person', 'email', 'phone', 'website', 'address', 'notes'},
         );
-        return c == null
-            ? Api.instance.post('/api/clients/', body)
-            : Api.instance.patch('/api/clients/${c['id']}/', body);
+        if (c != null) {
+          return Api.instance.patch('/api/clients/${c['id']}/', body);
+        }
+        if (createdId == null) {
+          final res = asMap(await Api.instance.post('/api/clients/', body));
+          createdId = res['id'] as int?;
+        }
+        if (loginUser.isNotEmpty && createdId != null) {
+          try {
+            await Api.instance.post('/api/clients/$createdId/logins/', {
+              'username': loginUser,
+              'password': loginPass,
+            });
+          } on ApiException catch (e) {
+            // The company is saved already; fix the login and press save again.
+            throw ApiException(
+                'Client create aachu, aana login failed: ${e.message}');
+          }
+        }
       },
     );
-    if (saved) refresh();
+    if (saved) {
+      if (c == null && mounted) {
+        snack(context, 'Client created.', error: false);
+      }
+      refresh();
+    } else if (createdId != null) {
+      refresh(); // dialog was cancelled after the company was already created
+    }
+  }
+
+  Future<void> _addLogin(Map<String, dynamic> c) async {
+    final saved = await showSubmitForm(
+      context,
+      title: 'Login for ${c['company_name']}',
+      fields: const [
+        FDef('username', 'Username', required: true),
+        FDef('password', 'Password (min 8)',
+            type: FType.password, required: true),
+        FDef('email', 'Email (optional)', type: FType.email),
+      ],
+      submit: (v) =>
+          Api.instance.post('/api/clients/${c['id']}/logins/', cleanPayload(v)),
+    );
+    if (saved) {
+      if (mounted) {
+        snack(context, 'Login created. Username, password-a client-kitta kudunga.',
+            error: false);
+      }
+      refresh();
+    }
+  }
+
+  Future<void> _openDetail(Map<String, dynamic> c) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ClientDetailScreen(clientId: c['id'] as int),
+    ));
+    if (mounted) refresh();
   }
 
   Future<void> _delete(Map<String, dynamic> c) async {
@@ -430,15 +498,42 @@ class _ClientsListState extends State<_ClientsList>
             for (final c in clients)
               Card(
                 child: ListTile(
-                  onTap: () => _openForm(c),
-                  leading: const CircleAvatar(child: Icon(Icons.business)),
+                  onTap: () => _openDetail(c),
+                  leading: CircleAvatar(
+                    backgroundColor:
+                        c['is_active'] == false ? Colors.grey.shade300 : null,
+                    child: const Icon(Icons.business),
+                  ),
                   title: Text(c['company_name'].toString()),
-                  subtitle: Text([c['contact_person'], c['phone'], c['email']]
-                      .where((x) => x != null && x.toString().isNotEmpty)
-                      .join('  •  ')),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(c),
+                  subtitle: Text([
+                    if (c['is_active'] == false) 'INACTIVE',
+                    c['contact_person'],
+                    c['phone'],
+                    (c['logins_count'] ?? 0) == 0
+                        ? 'No login'
+                        : '${c['logins_count']} login${c['logins_count'] == 1 ? '' : 's'}',
+                  ].where((x) => x != null && x.toString().isNotEmpty).join('  •  ')),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) {
+                      switch (v) {
+                        case 'edit':
+                          _openForm(c);
+                        case 'login':
+                          _addLogin(c);
+                        case 'manage':
+                          _openDetail(c);
+                        case 'delete':
+                          _delete(c);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(value: 'login', child: Text('Add login')),
+                      PopupMenuItem(
+                          value: 'manage',
+                          child: Text('Logins / password reset')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
                   ),
                 ),
               ),

@@ -56,6 +56,18 @@ class Api {
   String? role;
   void Function()? onUnauthorized;
 
+  /// Wakes a sleeping server (Render's free plan stops it after ~15 min idle and
+  /// the first request then takes 30-60 s). Called when the app opens, so the
+  /// server is already awake by the time the user has typed the password.
+  /// Fire-and-forget: never throws.
+  Future<void> warmUp() async {
+    try {
+      await http
+          .get(Uri.parse('$baseUrl/api/health/'))
+          .timeout(const Duration(seconds: 90));
+    } catch (_) {}
+  }
+
   Future<dynamic> get(String path, {Map<String, String>? query}) =>
       _send('GET', path, query: query);
 

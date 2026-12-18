@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'core/api.dart';
 import 'core/session.dart';
 import 'features/admin/admin_home.dart';
 import 'features/auth/login_screen.dart';
+import 'features/client/client_home.dart';
 import 'features/employee/employee_home.dart';
 
 void main() {
+  // Wake the server while the app starts (see Api.warmUp).
+  unawaited(Api.instance.warmUp());
   runApp(const OfficeTrackerApp());
 }
 
@@ -46,8 +52,10 @@ class _OfficeTrackerAppState extends State<OfficeTrackerApp> {
             );
           }
           if (!session.loggedIn) return LoginScreen(session: session);
-          // Employees get the simple app; Super Admin, HR and Manager get the
-          // management app whose tabs depend on what they are allowed to do.
+          // Clients (customers) get their own read-only portal. Employees get
+          // the simple app; Super Admin, HR and Manager get the management app
+          // whose tabs depend on what they are allowed to do.
+          if (session.isClient) return ClientHome(session: session);
           return session.isEmployee
               ? EmployeeHome(session: session)
               : AdminHome(session: session);
