@@ -196,17 +196,34 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
                 ),
             ]),
     );
+    // Project deadlines + task due dates in one list, soonest (or most
+    // overdue) first, so the client always sees what is coming up.
+    final deadlineItems = <Map<String, dynamic>>[
+      for (final d in upcomingProjects)
+        {
+          'title': d['name'],
+          'sub_title': 'Project deadline',
+          'project_id': d['id'],
+          'project_name': '',
+          'status': d['status'],
+          'due_date': d['deadline'],
+          'is_overdue': _n(d['days_left']) < 0,
+        },
+      ...upcomingTasks,
+    ]..sort((a, b) =>
+        (a['due_date'] ?? '').toString().compareTo((b['due_date'] ?? '').toString()));
+    final shownDeadlines = deadlineItems.take(6).toList();
     final deadlinePanel = _Panel(
       title: 'Upcoming Deadlines',
-      subtitle: 'Next tasks that are due',
-      child: upcomingTasks.isEmpty
+      subtitle: 'Projects and tasks that are due',
+      child: shownDeadlines.isEmpty
           ? const _EmptyLine('No upcoming deadlines')
           : Column(children: [
-              for (var i = 0; i < upcomingTasks.length; i++)
+              for (var i = 0; i < shownDeadlines.length; i++)
                 _TaskRow(
-                  task: upcomingTasks[i],
-                  last: i == upcomingTasks.length - 1,
-                  onTap: () => _open(_n(upcomingTasks[i]['project_id'])),
+                  task: shownDeadlines[i],
+                  last: i == shownDeadlines.length - 1,
+                  onTap: () => _open(_n(shownDeadlines[i]['project_id'])),
                 ),
             ]),
     );
@@ -724,7 +741,10 @@ class _TaskRow extends StatelessWidget {
             style: const TextStyle(
                 fontSize: 13, fontWeight: FontWeight.w700, color: _ink)),
         subtitle: Text(
-          '${text(task['project_name'], '')}  \u2022  ${done ? 'Done' : overdue ? 'Overdue' : 'Due'} $when',
+          [
+            text(task['project_name'], ''),
+            '${done ? 'Done' : overdue ? 'Overdue' : 'Due'} $when',
+          ].where((x) => x.isNotEmpty).join('  \u2022  '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
