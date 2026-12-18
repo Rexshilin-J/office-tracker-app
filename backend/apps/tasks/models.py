@@ -57,6 +57,10 @@ class Task(models.Model):
     due_date = models.DateField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
+    # Clients (customers) see ONLY tasks where this is True. Default False, so
+    # internal work is never exposed by accident.
+    show_to_client = models.BooleanField(default=False)
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

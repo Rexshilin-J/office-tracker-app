@@ -1,7 +1,9 @@
 from django.contrib.auth.models import User
+from django.db.models import Count, Sum
 from django.utils import timezone
 from rest_framework import serializers
 
+from . import progress
 from .models import Project
 
 
@@ -28,6 +30,7 @@ class ProjectSerializer(serializers.ModelSerializer):
     total_tasks = serializers.SerializerMethodField()
     completed_tasks = serializers.SerializerMethodField()
     progress_percent = serializers.SerializerMethodField()
+    stage_count = serializers.SerializerMethodField()
     tracked_seconds = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
     pending_test_issues = serializers.SerializerMethodField()
@@ -51,6 +54,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             "total_tasks",
             "completed_tasks",
             "progress_percent",
+            "stage_count",
             "tracked_seconds",
             "is_overdue",
             "pending_test_issues",
@@ -82,10 +86,22 @@ class ProjectSerializer(serializers.ModelSerializer):
         return obj.tasks.filter(status="COMPLETED").count()
 
     def get_progress_percent(self, obj):
-        total = self.get_total_tasks(obj)
-        if not total:
-            return 0
-        return round(self.get_completed_tasks(obj) * 100 / total)
+        stages_n = getattr(obj, "stages_n", None)
+        if stages_n is None:
+            agg = obj.stages.aggregate(n=Count("pk"), s=Sum("progress_percent"))
+            stages_n, stages_sum = agg["n"], agg["s"] or 0
+        else:
+            stages_sum = obj.stages_progress_n
+        return progress.percent(
+            stages_n,
+            stages_sum,
+            self.get_completed_tasks(obj),
+            self.get_total_tasks(obj),
+        )
+
+    def get_stage_count(self, obj):
+        value = getattr(obj, "stages_n", None)
+        return value if value is not None else obj.stages.count()
 
     def get_tracked_seconds(self, obj):
         value = getattr(obj, "tracked_n", None)

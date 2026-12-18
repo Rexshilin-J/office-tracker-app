@@ -28,6 +28,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "status",
             "priority",
             "due_date",
+            "show_to_client",
             "completed_at",
             "created_by",
             "created_at",

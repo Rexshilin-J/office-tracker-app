@@ -46,9 +46,14 @@ class PortalBase(APITestCase):
         )
         self.p_internal = Project.objects.create(name="Internal", created_by=self.sa)
         Task.objects.create(project=self.p_acme, title="Design", status="COMPLETED",
-                            assigned_to=self.emp, description="secret notes")
+                            assigned_to=self.emp, description="secret notes",
+                            show_to_client=True)
         Task.objects.create(project=self.p_acme, title="Build", status="IN_PROGRESS",
-                            assigned_to=self.emp)
+                            assigned_to=self.emp, show_to_client=True)
+        # internal work: the client must never see (or count) this one
+        Task.objects.create(project=self.p_acme, title="Fix flaky login bug",
+                            status="TODO", assigned_to=self.emp,
+                            description="internal only")
         Task.objects.create(project=self.p_beta, title="Beta task")
 
     def auth(self, user):

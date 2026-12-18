@@ -134,6 +134,14 @@ Future<bool> showTaskForm(
           options: priorityOpts,
           initial: t?['priority'] ?? 'MEDIUM'),
       FDef('due_date', 'Due date', type: FType.date, initial: t?['due_date']),
+      FDef('show_to_client', 'Show to client',
+          type: FType.select,
+          required: true,
+          options: const [
+            Opt(true, 'Yes - client-ku theriyum'),
+            Opt(false, 'No - internal only'),
+          ],
+          initial: t?['show_to_client'] ?? false),
     ],
     submit: (values) {
       final body = cleanPayload(

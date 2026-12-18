@@ -4,6 +4,7 @@ import '../../core/api.dart';
 import '../../shared/ui.dart';
 import '../test_issues/test_issues_screen.dart';
 import 'project_form.dart';
+import 'project_process.dart';
 import 'task_form.dart';
 
 /// Full view of one project: details, progress, team and its tasks.
@@ -112,6 +113,16 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     }
   }
 
+  Future<void> _toggleClient(Map<String, dynamic> t) async {
+    final next = t['show_to_client'] != true;
+    if (await guarded(
+        context,
+        () => Api.instance
+            .patch('/api/tasks/${t['id']}/', {'show_to_client': next}))) {
+      refresh();
+    }
+  }
+
   Future<void> _deleteTask(Map<String, dynamic> t) async {
     if (!await confirm(context, 'Delete task', '"${t['title']}" delete pannanuma?')) {
       return;
@@ -168,6 +179,12 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   _progress(p),
                   const SizedBox(height: 12),
                   _team(p),
+                  const SizedBox(height: 12),
+                  ProjectProcessPanel(
+                    projectId: p['id'] as int,
+                    canManage: canManageTestIssues(p),
+                    onChanged: refresh,
+                  ),
                   const SizedBox(height: 20),
                   Text('Tasks (${tasks.length})',
                       style: Theme.of(context).textTheme.titleMedium),
@@ -230,6 +247,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
 
   Widget _progress(Map<String, dynamic> p) {
     final percent = (p['progress_percent'] ?? 0) as int;
+    final staged = (p['stage_count'] ?? 0) as int;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -253,6 +271,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
             ),
             const SizedBox(height: 8),
             Text(
+              '${staged > 0 ? 'From $staged stages  •  ' : ''}'
               '${p['completed_tasks']}/${p['total_tasks']} tasks completed  •  '
               '${fmtHm((p['tracked_seconds'] ?? 0) as int)} tracked',
               style: TextStyle(color: Colors.grey.shade700),
@@ -316,6 +335,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               Wrap(spacing: 6, children: [
                 StatusChip(t['status'] as String),
                 StatusChip(t['priority'] as String),
+                if (t['show_to_client'] == true)
+                  const Chip(
+                    avatar: Icon(Icons.visibility, size: 14),
+                    label: Text('Client can see'),
+                    visualDensity: VisualDensity.compact,
+                    labelStyle: TextStyle(fontSize: 12),
+                  ),
               ]),
             ],
           ),
@@ -324,6 +350,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           onSelected: (v) {
             if (v == '_delete') {
               _deleteTask(t);
+            } else if (v == '_client') {
+              _toggleClient(t);
             } else {
               _setStatus(t, v);
             }
@@ -331,6 +359,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           itemBuilder: (_) => [
             for (final s in taskTransitions[t['status']] ?? <String>{})
               PopupMenuItem(value: s, child: Text('Move to ${pretty(s)}')),
+            PopupMenuItem(
+                value: '_client',
+                child: Text(t['show_to_client'] == true
+                    ? 'Hide from client'
+                    : 'Show to client')),
             const PopupMenuItem(value: '_delete', child: Text('Delete')),
           ],
         ),

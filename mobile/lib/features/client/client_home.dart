@@ -39,6 +39,7 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
   List<Map<String, dynamic>> upcomingTasks = [];
   List<Map<String, dynamic>> upcomingProjects = [];
   List<Map<String, dynamic>> recentDone = [];
+  List<Map<String, dynamic>> upcomingMilestones = [];
   String? error;
   bool loaded = false;
   String _filter = 'ALL';
@@ -80,6 +81,7 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
         upcomingTasks = asMapList(data['upcoming_tasks']);
         upcomingProjects = asMapList(data['upcoming_deadlines']);
         recentDone = asMapList(data['recent_completed']);
+        upcomingMilestones = asMapList(data['upcoming_milestones']);
         error = null;
         loaded = true;
       });
@@ -163,8 +165,7 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
     final percent = _n(summary['progress_percent']);
     final progressPanel = _Panel(
       title: 'Overall Progress',
-      subtitle:
-          '${_n(summary['tasks_completed'])} of ${_n(summary['tasks_total'])} tasks completed',
+      subtitle: 'Average across your projects',
       child: SizedBox(
         height: 170,
         child: Center(child: _Ring(percent: percent)),
@@ -179,6 +180,21 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
       title: 'Work Completed',
       subtitle: 'Tasks finished per week (last 6 weeks)',
       child: SizedBox(height: 170, child: _WeeklyBars(rows: weekly)),
+    );
+    final milestonePanel = _Panel(
+      title: 'Upcoming Milestones',
+      subtitle: 'Key dates for your projects',
+      child: upcomingMilestones.isEmpty
+          ? const _EmptyLine('No upcoming milestones')
+          : Column(children: [
+              for (var i = 0; i < upcomingMilestones.length; i++)
+                _MilestoneRow(
+                  milestone: upcomingMilestones[i],
+                  showProject: true,
+                  last: i == upcomingMilestones.length - 1,
+                  onTap: () => _open(_n(upcomingMilestones[i]['project_id'])),
+                ),
+            ]),
     );
     final deadlinePanel = _Panel(
       title: 'Upcoming Deadlines',
@@ -252,6 +268,8 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
         _twoUp(width, progressPanel, statusPanel),
         const SizedBox(height: 16),
         weeklyPanel,
+        const SizedBox(height: 16),
+        milestonePanel,
         const SizedBox(height: 16),
         _twoUp(width, deadlinePanel, donePanel),
         const SizedBox(height: 22),
@@ -876,13 +894,17 @@ class _ClientProjectScreenState extends State<ClientProjectScreen>
 
   Widget _body(Map<String, dynamic> p) {
     final tasks = asMapList(p['tasks']);
+    final stages = asMapList(p['stages']);
+    final milestones = asMapList(p['milestones']);
+    final staged = _n(p['stage_count']);
     return Column(
       children: [
         if (error != null) ErrorBanner(error!),
         SectionCard(
           title: 'Progress',
-          subtitle:
-              '${p['completed_tasks'] ?? 0} of ${p['total_tasks'] ?? 0} tasks completed',
+          subtitle: staged > 0
+              ? 'Based on $staged project stages'
+              : '${p['completed_tasks'] ?? 0} of ${p['total_tasks'] ?? 0} tasks completed',
           trailing: StatusChip((p['status'] ?? '').toString()),
           children: [
             _ProgressBar(_n(p['progress_percent'])),
@@ -896,11 +918,40 @@ class _ClientProjectScreenState extends State<ClientProjectScreen>
           ],
         ),
         SectionCard(
+          title: 'Project Process',
+          subtitle: stages.isEmpty
+              ? 'Stages will appear here'
+              : '${stages.where((s) => s['status'] == 'COMPLETED').length} of ${stages.length} stages completed',
+          children: [
+            if (stages.isEmpty)
+              const Text('The project process has not been set up yet.',
+                  style: TextStyle(color: _muted)),
+            _StageTimeline(stages: stages),
+          ],
+        ),
+        SectionCard(
+          title: 'Milestones & Deadlines',
+          subtitle: '${milestones.length} in total',
+          children: [
+            if (milestones.isEmpty)
+              const Text('No milestones shared yet.',
+                  style: TextStyle(color: _muted)),
+            for (var i = 0; i < milestones.length; i++)
+              _MilestoneRow(
+                milestone: milestones[i],
+                last: i == milestones.length - 1,
+              ),
+          ],
+        ),
+        SectionCard(
           title: 'Tasks',
-          subtitle: '${tasks.length} in total',
+          subtitle: tasks.isEmpty
+              ? 'Tasks shared with you'
+              : '${tasks.length} shared with you',
           children: [
             if (tasks.isEmpty)
-              const Text('No tasks yet.', style: TextStyle(color: _muted)),
+              const Text('No tasks have been shared yet.',
+                  style: TextStyle(color: _muted)),
             for (final t in tasks)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -915,5 +966,209 @@ class _ClientProjectScreenState extends State<ClientProjectScreen>
         ),
       ],
     );
+  }
+}
+
+/// Vertical timeline of the project's stages (read-only).
+class _StageTimeline extends StatelessWidget {
+  final List<Map<String, dynamic>> stages;
+  const _StageTimeline({required this.stages});
+
+  Widget _dot(Map<String, dynamic> st, int index) {
+    final status = (st['status'] ?? '').toString();
+    final color = statusColor(status);
+    final Widget inner;
+    switch (status) {
+      case 'COMPLETED':
+        inner = const Icon(Icons.check, size: 16, color: Colors.white);
+      case 'IN_PROGRESS':
+        inner = const Icon(Icons.autorenew, size: 16, color: Colors.white);
+      case 'ON_HOLD':
+        inner = const Icon(Icons.pause, size: 16, color: Colors.white);
+      default:
+        inner = Text('${index + 1}',
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.bold, color: color));
+    }
+    final filled = status != 'PENDING';
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: filled ? color : color.withValues(alpha: .12),
+        border: Border.all(color: color, width: 1.5),
+      ),
+      child: Center(child: inner),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (var i = 0; i < stages.length; i++)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 28,
+                  child: Column(children: [
+                    _dot(stages[i], i),
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        color: i == stages.length - 1
+                            ? Colors.transparent
+                            : stages[i]['status'] == 'COMPLETED'
+                                ? _green
+                                : _line,
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                        bottom: i == stages.length - 1 ? 0 : 18),
+                    child: _body(stages[i]),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _body(Map<String, dynamic> st) {
+    final status = (st['status'] ?? '').toString();
+    final progress = _n(st['progress_percent']);
+    final desc = text(st['description'], '');
+    final note = text(st['client_update'], '');
+    final dates = [
+      if (st['start_date'] != null || st['expected_end_date'] != null)
+        '${fmtDate(st['start_date'])} \u2192 ${fmtDate(st['expected_end_date'])}',
+      if (st['actual_end_date'] != null)
+        'Completed ${fmtDate(st['actual_end_date'])}',
+    ].join('   \u2022   ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Expanded(
+            child: Text(text(st['name']),
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700, color: _ink, fontSize: 14)),
+          ),
+          StatusChip(status),
+        ]),
+        if (desc.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(desc,
+                style: const TextStyle(color: _muted, fontSize: 12.5)),
+          ),
+        if (status == 'IN_PROGRESS' || status == 'ON_HOLD')
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [
+              Expanded(
+                child: LinearProgressIndicator(
+                  value: progress / 100,
+                  minHeight: 6,
+                  color: statusColor(status),
+                  backgroundColor: const Color(0xFFE2E8F0),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('$progress%',
+                  style: const TextStyle(fontSize: 12, color: _muted)),
+            ]),
+          ),
+        if (dates.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(dates,
+                style: const TextStyle(color: _muted, fontSize: 12)),
+          ),
+        if (note.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(note,
+                style: const TextStyle(fontSize: 12.5, color: _ink)),
+          ),
+      ],
+    );
+  }
+}
+
+/// One milestone line (dashboard panel and project screen).
+class _MilestoneRow extends StatelessWidget {
+  final Map<String, dynamic> milestone;
+  final bool showProject;
+  final bool last;
+  final VoidCallback? onTap;
+  const _MilestoneRow({
+    required this.milestone,
+    this.showProject = false,
+    this.last = false,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final m = milestone;
+    final done = m['status'] == 'COMPLETED';
+    final overdue = m['is_overdue'] == true;
+    final color = done ? _green : overdue ? _red : _blue;
+    final stage = text(m['stage_name'], '');
+    final when = done
+        ? 'Done ${fmtDate(m['completed_date'])}'
+        : m['target_date'] == null
+            ? 'No date yet'
+            : '${overdue ? 'Overdue' : 'Target'} ${fmtDate(m['target_date'])}';
+    return Column(children: [
+      ListTile(
+        onTap: onTap,
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(done ? Icons.flag_circle : Icons.flag_outlined,
+              size: 18, color: color),
+        ),
+        title: Text(text(m['title']),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w700, color: _ink)),
+        subtitle: Text(
+          [
+            if (showProject) text(m['project_name'], ''),
+            when,
+            if (stage.isNotEmpty) stage,
+          ].where((x) => x.isNotEmpty).join('  \u2022  '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: overdue && !done ? _red : _muted),
+        ),
+        trailing: StatusChip((m['status'] ?? '').toString()),
+      ),
+      if (!last) const Divider(height: 1),
+    ]);
   }
 }
