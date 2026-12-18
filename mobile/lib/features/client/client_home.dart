@@ -247,22 +247,7 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
           ),
         ]),
         const SizedBox(height: 18),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: kpis.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: kpiCols,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            mainAxisExtent: 112 *
-                MediaQuery.textScalerOf(context)
-                    .scale(1)
-                    .clamp(1.0, 1.4)
-                    .toDouble(),
-          ),
-          itemBuilder: (_, i) => _KpiCard(item: kpis[i]),
-        ),
+        _kpiGrid(kpis, kpiCols),
         const SizedBox(height: 16),
         _twoUp(width, progressPanel, statusPanel),
         const SizedBox(height: 16),
@@ -310,6 +295,34 @@ class _ClientHomeState extends State<ClientHome> with LivePolling<ClientHome> {
     );
   }
 
+  /// KPI cards in equal-height rows. Height follows the content (no fixed
+  /// pixel height), so larger fonts / narrow screens can never overflow.
+  Widget _kpiGrid(List<_Kpi> items, int cols) {
+    final rows = <Widget>[];
+    for (var i = 0; i < items.length; i += cols) {
+      final slice = items.skip(i).take(cols).toList();
+      rows.add(Padding(
+        padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var j = 0; j < cols; j++) ...[
+                if (j > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: j < slice.length
+                      ? _KpiCard(item: slice[j])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ));
+    }
+    return Column(children: rows);
+  }
+
   Widget _twoUp(double width, Widget a, Widget b) {
     if (width >= 760) {
       return Row(
@@ -341,7 +354,7 @@ class _KpiCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
@@ -352,16 +365,17 @@ class _KpiCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 34,
-            height: 34,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
                 color: item.color.withValues(alpha: .10),
                 borderRadius: BorderRadius.circular(10)),
             child: Icon(item.icon, color: item.color, size: 19),
           ),
+          const SizedBox(height: 10),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -369,8 +383,9 @@ class _KpiCard extends StatelessWidget {
                 style: const TextStyle(
                     fontSize: 25, fontWeight: FontWeight.w800, color: _ink)),
           ),
+          const SizedBox(height: 2),
           Text(item.label,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                   fontSize: 12, color: _muted, fontWeight: FontWeight.w600)),
