@@ -6,6 +6,7 @@ import '../../shared/ui.dart';
 import 'client_detail.dart';
 import 'lead_common.dart';
 import 'lead_convert.dart';
+import 'lead_whatsapp.dart';
 import 'leads_tab.dart';
 
 const _ink = Color(0xFF172B4D);
@@ -171,6 +172,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen>
                         _header(l),
                         _convertBox(l),
                         _info(l),
+                        LeadWhatsAppCard(leadId: widget.leadId),
                         _history(l),
                       ]),
                     ),

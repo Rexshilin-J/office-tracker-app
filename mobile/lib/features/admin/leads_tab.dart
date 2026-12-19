@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../core/api.dart';
 import '../../core/session.dart';
 import '../../shared/ui.dart';
+import 'integrations_screen.dart';
 import 'lead_common.dart';
 import 'lead_detail.dart';
 
@@ -443,6 +444,29 @@ class _LeadsTabState extends State<LeadsTab>
           ),
 
           children: [
+            // WHATSAPP + META (Super Admin)
+            if (widget.session.isSuperAdmin)
+              Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                color: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFE8EDF4)),
+                ),
+                child: ListTile(
+                  leading: const Icon(Icons.chat, color: Color(0xFF169B72)),
+                  title: const Text('WhatsApp & Meta',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text(
+                      'Connect WhatsApp and Facebook / Instagram Lead Ads',
+                      style: TextStyle(fontSize: 12, color: _muted)),
+                  trailing: const Icon(Icons.chevron_right, color: _muted),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const IntegrationsScreen())),
+                ),
+              ),
+
             // CONNECTION SETTINGS
             Card(
               margin: const EdgeInsets.only(bottom: 12),

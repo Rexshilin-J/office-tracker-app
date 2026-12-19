@@ -77,6 +77,7 @@ INSTALLED_APPS = [
     "apps.notifications",
     "apps.test_issues",
     "leads",
+    "integrations",
 ]
 
 

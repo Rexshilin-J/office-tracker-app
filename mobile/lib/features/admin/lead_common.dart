@@ -23,6 +23,8 @@ const List<Opt> leadSourceOpts = [
   Opt('COLD_CALL', 'Cold call'),
   Opt('WALK_IN', 'Walk-in'),
   Opt('ADVERTISEMENT', 'Advertisement'),
+  Opt('WHATSAPP', 'WhatsApp'),
+  Opt('META_ADS', 'Meta Ads'),
   Opt('OTHER', 'Other'),
 ];
 

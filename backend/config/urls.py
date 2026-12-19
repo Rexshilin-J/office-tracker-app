@@ -40,6 +40,7 @@ urlpatterns = [
     path("api/test-issues/", include("apps.test_issues.urls")),
     path("api/client-portal/", include("apps.clients.portal_urls")),
     path('api/leads/', include('leads.urls')),
+    path('api/integrations/', include('integrations.urls')),
     path("api/health/", health_check, name="health-check"),
 ]
 

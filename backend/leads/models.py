@@ -24,6 +24,8 @@ class Lead(models.Model):
         COLD_CALL = 'COLD_CALL', 'Cold call'
         WALK_IN = 'WALK_IN', 'Walk-in'
         ADVERTISEMENT = 'ADVERTISEMENT', 'Advertisement'
+        WHATSAPP = 'WHATSAPP', 'WhatsApp'
+        META_ADS = 'META_ADS', 'Meta Ads'
         OTHER = 'OTHER', 'Other'
 
     class ClientType(models.TextChoices):
